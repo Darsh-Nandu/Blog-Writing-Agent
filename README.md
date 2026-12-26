@@ -1,416 +1,168 @@
-<div align="center">
+# Blog Writing Agent
 
-<br/>
+[![CI](https://github.com/Darsh-Nandu/Blog-Writing-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/Darsh-Nandu/Blog-Writing-Agent/actions/workflows/ci.yml)
 
-<img src="https://img.shields.io/badge/version-4.0-6366f1?style=for-the-badge&labelColor=0c0e14" />
-<img src="https://img.shields.io/badge/LangGraph-Orchestration-8b5cf6?style=for-the-badge&logo=python&logoColor=white&labelColor=0c0e14" />
-<img src="https://img.shields.io/badge/Groq-Cloud_LLM-f97316?style=for-the-badge&logo=groq&logoColor=white&labelColor=0c0e14" />
-<img src="https://img.shields.io/badge/Ollama-Local_LLM-1a1a2e?style=for-the-badge&logo=ollama&logoColor=white&labelColor=0c0e14" />
-<img src="https://img.shields.io/badge/Tavily-Web_Research-0ea5e9?style=for-the-badge&logo=searxng&logoColor=white&labelColor=0c0e14" />
-<img src="https://img.shields.io/badge/Streamlit-UI-ff4b4b?style=for-the-badge&logo=streamlit&logoColor=white&labelColor=0c0e14" />
-<img src="https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white&labelColor=0c0e14" />
-<img src="https://img.shields.io/badge/License-MIT-22c55e?style=for-the-badge&labelColor=0c0e14" />
+Give it a topic. It plans the research and the outline, **stops for your edits**, then writes the post
+with numbered sources. It runs on your computer, with a local model or a free Groq key.
 
-<br/><br/>
+**[Watch a recorded run in your browser](https://darsh-nandu.github.io/Blog-Writing-Agent/)**
 
-# ✍️ Blog Writing Agent
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/outline-dark.png">
+  <img alt="The outline of a post, open for editing, with its sources in the margin" src="docs/images/outline-light.png">
+</picture>
 
-### Turn any topic into a fully researched, citation-grounded blog post - with you in the loop at every critical step.
+## Start
 
-*Multi-node agentic pipeline · Human-in-the-Loop · Groq & Ollama · Tavily web research*
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and one model.
 
-<br/>
-
-[**Quick Start**](#quick-start) &nbsp;·&nbsp; [**Architecture**](#architecture) &nbsp;·&nbsp; [**Screenshots**](#screenshots) &nbsp;·&nbsp; [**Version History**](#version-history) &nbsp;·&nbsp; [**Roadmap**](#roadmap)
-
-<br/>
-
-</div>
-
----
-
-## What Is This?
-
-**Blog Writing Agent (BWA)** is an end-to-end agentic pipeline that transforms a single blog topic into a polished, publication-ready Markdown post. It autonomously decides *how* to research the topic, plans a structured outline, writes each section in parallel, and assembles the final piece - all while keeping you in control at two critical Human-in-the-Loop checkpoints.
-
-Built with [LangGraph](https://github.com/langchain-ai/langgraph) and [Streamlit](https://streamlit.io/), BWA evolved across **four progressive versions**. The final version (`BlogAgent-Final/`) is the flagship - a production-ready web app with dual LLM provider support, intelligent routing, live web research, and a rich dark-mode UI.
-
-<br/>
-
----
-
-## ✨ Highlights at a Glance
-
-| Feature | Details |
-|:---|:---|
-| 🧭 **Smart Router** | Classifies your topic and picks the optimal research mode automatically |
-| 🌐 **Live Web Research** | Tavily-powered search with recency filtering and URL deduplication |
-| 🛑 **Human-in-the-Loop** | Two approval checkpoints - review strategy & outline before writing |
-| ⚡ **Dual LLM Providers** | Switch between Groq (cloud) or Ollama (local) in one click |
-| 🖊️ **Parallel Section Writing** | Workers write each blog section concurrently via LangGraph fan-out |
-| 🔍 **Citation Grounding** | Evidence items are sourced, deduplicated, and woven into the blog |
-| 🎨 **Polished Dark UI** | Streamlit app with gradient aesthetics, live logs, and blog preview |
-| 📥 **One-Click Export** | Download the final post as a `.md` file instantly |
-
-<br/>
-
----
-
-## Screenshots
-
-<table>
-<tr>
-<td width="50%" valign="top">
-
-### Checkpoint 1 - Review Research Strategy
-
-The Router analyses your topic, picks a research mode (`open_book` / `hybrid` / `closed_book`), and surfaces the planned Tavily search queries for your approval — before a single web request is made.
-
-</td>
-<td width="50%" valign="top">
-
-### Generation Complete - Blog Preview
-
-After writing, the app shows word count, section count, research mode, and a styled blog preview with tabs for Raw Markdown and the full Generation Log.
-
-</td>
-</tr>
-<tr>
-<td>
-
-![Checkpoint 1 - Review Research Strategy](assets/screenshot_checkpoint.png)
-
-</td>
-<td>
-
-![Generation Complete - Blog Preview](assets/screenshot_output.png)
-
-</td>
-</tr>
-</table>
-
-<br/>
-
----
-
-## Architecture
-
-The pipeline follows the **Router → Research → Orchestrator → Workers (fan-out) → Reducer (fan-in)** agentic pattern, with two Human-in-the-Loop gates that give you full control before committing to expensive operations.
-
-![BWA 4.0 - Full Pipeline Architecture](assets/architecture.svg)
-
-### The Three Research Modes
-
-The **Router Node** classifies every topic automatically - no manual selection needed:
-
-| Mode | When it applies | Recency window | Live research |
-|:---|:---|:---:|:---:|
-| `closed_book` | Evergreen concepts, fundamentals, theory | - | ❌ |
-| `hybrid` | Mostly evergreen, benefits from recent examples or version names | 45 days | ✅ |
-| `open_book` | Volatile topics - news, rankings, latest releases, policy changes | 7 days | ✅ |
-
-### Node Breakdown
-
-| Node | Role | Key output |
-|:---|:---|:---|
-| **Router** | Classifies topic → picks mode + generates search queries | `RouterDecision` |
-| **Research** | Runs Tavily searches, filters & deduplicates evidence | `List[EvidenceItem]` |
-| **Orchestrator** | Generates structured blog plan with 5–9 sections | `Plan` |
-| **Worker × N** | Writes each section in parallel with evidence context | `(task_id, section_md)` |
-| **Reducer** | Sorts sections, joins, runs an editor polish pass | `final_blog.md` |
-
-<br/>
-
----
-
-## Quick Start
-
-### Prerequisites
-
-- Python 3.10+
-- [Ollama](https://ollama.com/) *(optional - for local inference)*
-- A free [Groq API key](https://console.groq.com) *(recommended for speed)*
-- A free [Tavily API key](https://tavily.com) *(required for web research)*
-
-### Installation
+**On your computer:** install [Ollama](https://ollama.com/download) and get a model.
 
 ```bash
-# 1. Clone the repository
-git clone https://github.com/Darsh-Nandu/Blog-Writing-Agent.git
-cd Blog-Writing-Agent
-
-# 2. Install dependencies
-pip install -r requirements.txt
-
-# 3. Set up your API keys
-cp .env.example .env
-# Edit .env and add:
-#   GROQ_API_KEY=your_groq_key_here
-#   TAVILY_API_KEY=your_tavily_key_here
-
-# 4. (Optional) Pull a local Ollama model
-ollama pull llama3.1
-
-# 5. Launch the app
-cd BlogAgent-Final
-streamlit run app.py
+ollama pull qwen3.5:4b
 ```
 
-The app opens at `http://localhost:8501` - enter a topic and click **Generate Blog**.
+**Or on Groq:** [make a free key](https://console.groq.com/keys). The app asks for it.
 
-### CLI Usage (no UI)
+Then start the app. It opens in your browser.
 
-```python
-from nodes import run_pipeline
-
-blog_md = run_pipeline(
-    topic="State of open-source LLMs in 2026",
-    provider="groq",                        # or "ollama"
-    model_name="llama-3.3-70b-versatile",
-)
-
-print(blog_md)
+```bash
+uvx --from git+https://github.com/Darsh-Nandu/Blog-Writing-Agent blog-agent
 ```
 
-<br/>
+Web search works without a key, through DuckDuckGo. With a [Tavily](https://app.tavily.com) key it uses
+Tavily instead.
 
----
+## How it works
 
-## Configuration
-
-All settings live in the Streamlit sidebar - no code changes needed.
-
-### LLM Providers
-
-| Provider | Models | Best for |
-|:---|:---|:---|
-| **Groq · Cloud** | Llama 3.3 70B Versatile *(recommended)*, Llama 3.1 8B Instant, Mixtral 8×7B 32K, Gemma 2 9B | Speed, quality |
-| **Ollama · Local** | Llama 3.1 8B *(recommended)*, Llama 3.2 3B, Mistral 7B, Phi-3 Mini, Gemma 2 9B, DeepSeek R1 7B | Privacy, offline use |
-
-### Environment Variables
-
-```env
-GROQ_API_KEY=gsk_...        # Required for Groq provider
-TAVILY_API_KEY=tvly-...     # Required for web research (hybrid / open_book modes)
+```mermaid
+flowchart LR
+    topic([Topic]) --> strategy[Plan the<br>research]
+    strategy --> you1{{You check<br>the searches}}
+    you1 --> research[Search and<br>read pages]
+    you1 -- no search needed --> outline
+    research --> outline[Draft an<br>outline]
+    outline --> you2{{You edit<br>the outline}}
+    you2 --> w1[Write section 1]
+    you2 --> w2[Write section 2]
+    you2 --> w3[Write section 3]
+    w1 & w2 & w3 --> edit[Copy-edit<br>the whole]
+    edit --> post([Post])
+    classDef you fill:#ffe45e,stroke:#151a26,color:#151a26
+    class you1,you2 you
 ```
 
-<br/>
+It is a [LangGraph](https://github.com/langchain-ai/langgraph) graph. At the yellow steps it waits for
+you, for as long as you like. Change anything, or write a note and have the step done again. You can
+close the app and carry on another day.
 
----
+For each topic it suggests one of three kinds of research, and you can pick another:
 
-## Human-in-the-Loop Checkpoints
+| Research | Suggested for | What it does |
+|:--|:--|:--|
+| None | Fundamentals, theory | Writes from memory |
+| The last year | Tools, versions, comparisons | Searches, then reads the best pages |
+| The last week | News | The same, and looks back a month if the week was quiet |
 
-BWA 4.0 pauses at **two checkpoints** before committing to expensive operations.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/post-dark.png">
+  <img alt="A finished post with its sources and things to check in the margin" src="docs/images/post-light.png">
+</picture>
 
-### 🛑 Checkpoint 1 - Review Research Strategy
+## What you can rely on, and what you can't
 
-Triggered after routing. Shows:
-- **Mode chosen** (Open Book / Hybrid / Closed Book)
-- **Research needed** (Yes / No) and **recency window** (7 / 45 days)
-- **Planned search queries** - exactly what will be sent to Tavily
+Code enforces these, whatever the model does:
 
-Add optional feedback (*"add a query about LangGraph v0.4"*) before approving or going back to the topic.
+- **Every link in the post is a page the search returned.** Any other link is removed, and you are told.
+- **Nothing is lost quietly.** If a section fails, it stops and asks. If the copy edit drops a section, a
+  source or a code block, the edit is thrown away.
+- **Your outline is what gets written.** Titles and order stay as you left them.
 
-### 🛑 Checkpoint 2 - Review Blog Outline
+These are still up to you:
 
-Triggered after the orchestrator generates the plan. Shows:
-- Blog title, audience, tone, and estimated word count
-- Every section card with goal, sub-bullets, word target, and flags (`code` / `citations` / `research`)
-- Collected evidence items with source URLs and dates
+- **Facts.** A source is a real page, but the model can misread it. Open the ones that matter.
+- **Code examples.** They are not run. Try them before you publish.
 
-**Approve**, **Regenerate the plan**, or **Go back** to tweak the research strategy.
+The model makes a big difference. The recorded run uses a small one, with 4B parameters. With six
+sources it got the main changes in Python 3.15 right, but showed old syntax as new. Asked about Bloom
+filters without a search, it got the formula wrong. Let a small model search, or use a larger one.
 
-<br/>
+## In the terminal
 
----
+Install it once, so that `blog-agent` is always there:
 
-## Version History
+```bash
+uv tool install git+https://github.com/Darsh-Nandu/Blog-Writing-Agent
+```
 
-<div align="center">
+```bash
+blog-agent write "SQLite or Postgres for a small web app" --length short
+```
 
-| Feature | BWA 1.0 | BWA 2.0 | BWA 3.0 | BWA 4.0 |
-|:---|:---:|:---:|:---:|:---:|
-| Core Orchestrator → Workers → Reducer | ✅ | ✅ | ✅ | ✅ |
-| Parallel section writing | ✅ | ✅ | ✅ | ✅ |
-| Structured section planning | ❌ | ✅ | ✅ | ✅ |
-| Technical prompts (goals, bullets, word counts) | ❌ | ✅ | ✅ | ✅ |
-| Routing (open_book / hybrid / closed_book) | ❌ | ❌ | ✅ | ✅ |
-| Live web research (Tavily) | ❌ | ❌ | ✅ | ✅ |
-| Citation grounding | ❌ | ❌ | ✅ | ✅ |
-| Recency filtering | ❌ | ❌ | ✅ | ✅ |
-| Externalized prompts | ❌ | ❌ | ✅ | ✅ |
-| Human-in-the-Loop checkpoints | ❌ | ❌ | ❌ | ✅ |
-| Streamlit web UI | ❌ | ❌ | ❌ | ✅ |
-| Dual LLM provider (Groq + Ollama) | ❌ | ❌ | ❌ | ✅ |
-| Blog preview + markdown download | ❌ | ❌ | ❌ | ✅ |
-| Editor polish pass (reducer) | ❌ | ❌ | ❌ | ✅ |
+It shows the plan and the outline, and asks before going on. Add `--yes` to accept both, `--output` to
+name the file, or `--model` to pick a model. `blog-agent models` lists the ones you can use.
 
-</div>
+## Settings
 
-**BWA 1.0** establishes the core **Orchestrator → Fan-Out → Fan-In** pattern with LangGraph. No research, no structured planning — but the essential pipeline is there.
+All are optional. Set them in the environment, or in a `.env` file in the folder you start from. See
+[.env.example](.env.example).
 
-**BWA 2.0** introduces structured section planning via Pydantic schemas. Each section gets a goal, word count, and sub-bullets. Workers now know *what* to write, not just *how much*.
-
-**BWA 3.0** adds the Router node, Tavily integration, recency filtering, citation grounding, and externalized prompt modules in `prompts.py` for easy tuning.
-
-**BWA 4.0** wraps the entire pipeline in a Streamlit UI with a polished dark-mode design, dual LLM provider support, two HITL checkpoints, live generation logs, blog preview tabs, and one-click `.md` download.
-
-<br/>
-
----
-
-## Sample Output
-
-<details open>
-<summary><strong>BWA 4.0 / 3.0</strong> - <em>"State of Open Source LLMs in 2026"</em> (open_book, research-grounded)</summary>
-
-<br/>
-
-> **Market Landscape & Leading Models**
->
-> Open-source LLMs have reached near-parity with closed frontier models on a range of benchmarks.
-> Meta's Llama 3 family continues to dominate downloads, while Mistral AI maintains strong community adoption.
->
-> **Deployment & Inference Trends**
->
-> The introduction of AI-native platforms has democratised access - quantised models running on consumer hardware
-> are now a practical production path. vLLM and llama.cpp have become the de-facto serving stacks for
-> self-hosted inference.
-
-*All source URLs are real, fetched, and deduplicated. Workers cannot invent citations.*
-
-</details>
+| Name | Default | What it is |
+|:--|:--|:--|
+| `GROQ_API_KEY` | | For models on Groq |
+| `TAVILY_API_KEY` | | For search with Tavily |
+| `BLOG_AGENT_OLLAMA_URL` | `http://127.0.0.1:11434` | Where Ollama runs |
+| `BLOG_AGENT_OLLAMA_CONTEXT` | `8192` | Tokens a local model may read and write at once |
+| `BLOG_AGENT_MAX_PARALLEL` | `4` | Sections written at the same time |
+| `BLOG_AGENT_HOME` | `~/.blog-agent` | Where your posts are kept |
 
 <details>
-<summary><strong>BWA 2.0</strong> - <em>"Mastering Self-Attention in Transformers"</em> (closed_book, technical deep-dive)</summary>
+<summary>With Docker</summary>
 
-<br/>
+```bash
+docker build -t blog-agent .
+```
 
-> **The Self-Attention Mechanism**
->
-> Self-attention computes relationships between every pair of tokens:
-> `α = softmax(QK^T / √d_k) · V`
->
-> ```python
-> class ScaledDotProductAttention(nn.Module):
->     def forward(self, Q, K, V):
->         scores = torch.matmul(Q, K.transpose(-2, -1)) / math.sqrt(self.d_k)
->         weights = F.softmax(scores, dim=-1)
->         return torch.matmul(weights, V)
-> ```
+```bash
+docker run --rm -p 127.0.0.1:8000:8000 -v blog-agent:/data --add-host host.docker.internal:host-gateway -e GROQ_API_KEY blog-agent
+```
+
+Open http://localhost:8000. There is no login, so keep the `127.0.0.1`.
 
 </details>
 
-<br/>
+## Development
 
----
-
-## Repository Structure
-
-```
-Blog-Writing-Agent/
-│
-├── BWA_1.0/                    # v1 · Core fan-out/fan-in pipeline
-│   ├── app.py
-│   ├── nodes.py
-│   ├── custom_objects.py
-│   ├── requirements.txt
-│   └── README.md
-│
-├── BWA_2.0/                    # v2 · Richer prompts, structured planning
-│   ├── app.py
-│   ├── nodes.py
-│   ├── custom_objects.py
-│   ├── BWA_2.0_test_1.md       ← sample output
-│   ├── requirements.txt
-│   └── README.md
-│
-├── BWA_3.0/                    # v3 · Router, Tavily research, citations
-│   ├── app.py
-│   ├── nodes.py
-│   ├── custom_objects.py
-│   ├── prompts.py
-│   ├── requirements.txt
-│   └── README.md
-│
-├── BlogAgent-Final/            # v4 · ⭐ FLAGSHIP — Streamlit UI + HITL
-│   ├── app.py                  ← Streamlit app (UI + session flow)
-│   ├── nodes.py                ← All pipeline nodes
-│   ├── llm_factory.py          ← Groq + Ollama provider abstraction
-│   ├── custom_objects.py       ← Pydantic schemas (State, Plan, Task, Evidence…)
-│   └── prompts.py              ← All LLM system prompts
-│
-├── assets/                     ← Screenshots & diagrams
-│   ├── screenshot_checkpoint.png
-│   ├── screenshot_output.png
-│   └── architecture.svg
-│
-├── requirements.txt
-└── README.md                   ← This file
+```bash
+git clone https://github.com/Darsh-Nandu/Blog-Writing-Agent && cd Blog-Writing-Agent && uv sync
 ```
 
-<br/>
-
----
-
-## Tech Stack
-
-<div align="center">
-
-| | Tool | Version | Purpose |
-|:---:|:---|:---:|:---|
-| 🔗 | [LangGraph](https://github.com/langchain-ai/langgraph) | ≥ 0.2 | Agent graph, parallel fan-out, Send() API |
-| 🦜 | [LangChain](https://github.com/langchain-ai/langchain) | ≥ 0.3 | LLM interface, structured output |
-| ⚡ | [Groq](https://groq.com/) | ≥ 0.11 | Cloud LLM inference (ultra-fast) |
-| 🦙 | [Ollama](https://ollama.com/) | any | Local LLM inference - fully offline |
-| 🔍 | [Tavily](https://tavily.com/) | ≥ 0.3 | Live web research & evidence retrieval |
-| 🛡️ | [Pydantic v2](https://docs.pydantic.dev/) | ≥ 2.0 | Typed schemas for all pipeline objects |
-| 🎨 | [Streamlit](https://streamlit.io/) | ≥ 1.35 | Web UI with dark-mode design system |
-| 🐍 | Python | 3.10+ | Runtime |
-
-</div>
-
-<br/>
-
----
-
-## Roadmap
-
 ```
-✅ BWA 1.0  - Core fan-out / fan-in pipeline
-✅ BWA 2.0  - Structured prompts & section planning
-✅ BWA 3.0  - Web research, routing, citation grounding
-✅ BWA 4.0  - Human-in-the-Loop · Streamlit UI · Groq + Ollama
-
-⬜ BWA 5.0  - Output quality evaluation node (auto-score)
-⬜ BWA 5.0  - Multi-format export  (HTML · PDF · Notion · Medium)
-⬜ BWA 5.0  - Persistent history & blog library
-⬜ BWA 5.0  - Image generation per section (DALL-E / SDXL)
-⬜ BWA 5.0  - Custom tone / style profiles
-⬜ BWA 5.0  - Docker + one-command deploy
+src/blog_agent/   the package: graph, models, search, server, command line
+web/              the web app (React, TypeScript), built into the package
+tests/            run without a network or a model
+scripts/          record a run, build the online demo
+docs/             how it is put together, and why
 ```
 
-<br/>
+| To | Run |
+|:--|:--|
+| Start the app | `uv run blog-agent` |
+| Test | `uv run pytest -n auto` |
+| Lint and check types | `uv run ruff check . && uv run mypy` |
+| Work on the page | `uv run blog-agent serve --no-open`, then `npm install && npm run dev` in `web/` |
+| Build the page into the package | `npm run build` in `web/` |
 
----
+[docs/architecture.md](docs/architecture.md) explains the parts and the decisions behind them.
 
-## Contributing
+## How it got here
 
-Contributions are welcome! If you find a bug, have a feature idea, or want to improve the prompts:
+| Version | What it added |
+|:--|:--|
+| [1](https://github.com/Darsh-Nandu/Blog-Writing-Agent/tree/769c6db/BWA_1.0) | A LangGraph pipeline that writes sections in parallel |
+| [2](https://github.com/Darsh-Nandu/Blog-Writing-Agent/tree/769c6db/BWA_2.0) | A structured outline, with a goal and a length for each section |
+| [3](https://github.com/Darsh-Nandu/Blog-Writing-Agent/tree/769c6db/BWA_3.0) | Routing, web research and citations |
+| [4](https://github.com/Darsh-Nandu/Blog-Writing-Agent/tree/769c6db/BlogAgent-Final) | Two checkpoints, a Streamlit app, Groq and Ollama |
+| 5 | One package, a new app, edits that count, saved runs, tests |
 
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feat/my-feature`
-3. Commit your changes: `git commit -m "feat: add my feature"`
-4. Push and open a Pull Request
-
-<br/>
-
----
-
-<div align="center">
-
-MIT License &nbsp;·&nbsp; Built with ❤️ by [Darsh Nandu](https://github.com/Darsh-Nandu)
-
-*Star ⭐ the repo if you find it useful!*
-
-</div>
+[MIT License](LICENSE)

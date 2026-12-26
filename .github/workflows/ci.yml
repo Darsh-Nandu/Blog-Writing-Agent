@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv sync --locked --python ${{ matrix.python }}
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest -n auto --ignore tests/test_browser.py --cov --cov-fail-under=90
+
+  web:
+    name: Web app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24, cache: npm, cache-dependency-path: web/package-lock.json }
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: npm ci && npm run build
+        working-directory: web
+      - name: The committed page matches its source
+        run: git diff --exit-code --stat src/blog_agent/web/app.html
+      - run: uv sync --locked
+      - run: uv run playwright install --with-deps chromium
+      - run: uv run pytest tests/test_browser.py
+
+  package:
+    name: Install and Docker image
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uvx --from . blog-agent --version
+      - run: docker build --tag blog-agent .
+      - name: The container serves the app
+        run: |
+          docker run --detach --publish 127.0.0.1:8000:8000 blog-agent
+          curl --retry 15 --retry-delay 1 --retry-all-errors --fail --silent http://localhost:8000/api/setup

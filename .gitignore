@@ -1,3 +1,11 @@
 .env
+.venv/
 __pycache__/
-venv
+.coverage
+htmlcov/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+site/
+node_modules/
