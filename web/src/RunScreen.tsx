@@ -5,7 +5,7 @@ import { Outline } from "./Outline";
 import type { Actions } from "./run";
 import { Strategy } from "./Strategy";
 import type { Run, Step } from "./types";
-import { Heading, LENGTHS, StopButton } from "./ui";
+import { Heading, LENGTHS, StopButton, writer } from "./ui";
 
 const STEPS: { name: string; steps: Step[] }[] = [
   { name: "Research", steps: ["strategy", "research"] },
@@ -69,6 +69,23 @@ function Screen({ run, actions, onAgain }: { run: Run; actions: Actions; onAgain
   if (run.review === "outline" && run.outline) {
     return <Outline key={run.log.length} run={run} plan={run.outline} actions={actions} />;
   }
+  if (run.status === "working" && run.ahead) {
+    return (
+      <>
+        <div className="sheet busy">
+          <Heading>Waiting for a free place</Heading>
+          <p role="status">
+            {run.ahead === 1 ? "You are next." : `You are number ${run.ahead} in line.`} It starts by itself, and you can close this page
+            and come back.
+          </p>
+          <StopButton onStop={actions.stop} />
+        </div>
+        <aside className="margin">
+          <TheBrief run={run} />
+        </aside>
+      </>
+    );
+  }
   if (Object.keys(run.sections).length > 0 && (run.step === "writing" || run.step === "editing")) {
     return <Draft run={run} actions={actions} />;
   }
@@ -105,7 +122,7 @@ function TheBrief({ run, onAgain }: { run: Run; onAgain?: () => void }) {
         <dt>Length</dt>
         <dd>about {LENGTHS[run.brief.length].words.toLocaleString("en")} words</dd>
         <dt>Model</dt>
-        <dd>{run.brief.model}</dd>
+        <dd>{writer(run.brief)}</dd>
       </dl>
       {onAgain && (
         <button type="button" className="link" onClick={onAgain}>

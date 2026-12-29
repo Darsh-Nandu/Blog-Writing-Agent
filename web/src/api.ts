@@ -10,7 +10,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new Error("The app is not answering. Is blog-agent still running?");
+    throw new Error("The app is not answering. Try again in a moment. If it runs on your computer, check that it is still open.");
   }
   const text = await reply.text();
   if (!reply.ok) throw new Error(problem(text) ?? `That did not work (${reply.status}).`);

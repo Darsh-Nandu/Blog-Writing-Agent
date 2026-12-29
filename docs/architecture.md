@@ -54,9 +54,22 @@ sent in pieces. A page that reconnects gets the current state first, so it can n
 the package needs no Node. CI fails if the file does not match its source. The online demo is the same
 file, set to play recordings from `web/src/samples`.
 
+**Public mode adds, and changes nothing else.** Runs have an owner, which is empty on your own computer.
+`public.py` decides who is asking and what they may use, and `server.py` asks it before anything
+starts. The limits are counted in SQLite, so a restart does not reset them. A run holds its place in
+`line.py` only while it works, never while it waits for a person.
+
+**A visitor is a cookie, not an account.** The cookie is random and only its hash is stored, so the
+database does not let anyone in. Addresses are counted by a salted hash. Losing the cookie means losing
+the posts, which is a fair price for asking nothing.
+
+**A model on a gateway can be replaced.** A free model can be full or slow at any moment. `gateway.py`
+moves on to the next one, but only while nothing has been written, so a section never changes voice in
+the middle.
+
 ## Security
 
-The app is made for one person on their own computer and has no login. It listens on `127.0.0.1` and
+Without public mode, the app is made for one person on their own computer and has no login. It listens on `127.0.0.1` and
 refuses requests with another host name or from another site, so a web page cannot use it or its keys.
 Keys entered in the app stay in memory, and the app never sends them back to the page.
 

@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "./api";
 import { SAMPLES } from "./samples";
-import type { Brief, Length, Provider, ProviderId, Setup } from "./types";
+import type { Allowance, Brief, Length, Provider, ProviderId, Setup } from "./types";
 import { Grow, Heading, LENGTHS, Problem, useTask } from "./ui";
 
 const IDEAS = [
@@ -9,7 +9,10 @@ const IDEAS = [
   "SQLite or Postgres for a small web app",
   "What changed in open-source LLMs this month",
 ];
-const NAMES: Record<ProviderId, string> = { groq: "Groq", ollama: "Ollama, on this computer" };
+const NAMES: Record<ProviderId, string> = {
+  gateway: "Shared models",
+  groq: "Groq", ollama: "Ollama, on this computer",
+};
 
 export function Start({ setup, onSetup, from, onStart }: {
   setup: Setup | null;
@@ -24,8 +27,13 @@ export function Start({ setup, onSetup, from, onStart }: {
   const task = useTask();
 
   const ready = setup?.providers.filter((p) => p.ready) ?? [];
+  const guest = setup?.public ?? null;
   const choices = ready.flatMap((p) => p.models.map((m) => `${p.id}:${m}`));
   const chosen = choices.includes(model) ? model : (choices[0] ?? "");
+  const shared = guest !== null && chosen.startsWith("gateway:");
+  const lengths = (Object.keys(LENGTHS) as Length[]).filter((l) => !(shared && l === "long"));
+  const size = lengths.includes(length) ? length : "standard";
+  const spent = shared && guest.left === 0;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -35,7 +43,7 @@ export function Start({ setup, onSetup, from, onStart }: {
       const run = await api.start({
         topic,
         audience,
-        length,
+        length: size,
         provider: chosen.slice(0, at) as ProviderId,
         model: chosen.slice(at + 1),
       });
@@ -88,9 +96,9 @@ export function Start({ setup, onSetup, from, onStart }: {
         <fieldset className="field">
           <legend>How long?</legend>
           <div className="segments">
-            {(Object.keys(LENGTHS) as Length[]).map((key) => (
+            {lengths.map((key) => (
               <label key={key}>
-                <input type="radio" name="length" checked={length === key} onChange={() => setLength(key)} />
+                <input type="radio" name="length" checked={size === key} onChange={() => setLength(key)} />
                 <span>
                   {LENGTHS[key].name} <small>about {LENGTHS[key].words.toLocaleString("en")} words</small>
                 </span>
@@ -99,7 +107,7 @@ export function Start({ setup, onSetup, from, onStart }: {
           </div>
         </fieldset>
 
-        {setup && ready.length > 0 && (
+        {setup && (guest ? guest.own_key : ready.length > 0) && (
           <label className="field">
             <span>Which model writes it?</span>
             <select value={chosen} onChange={(e) => setModel(e.target.value)}>
@@ -107,7 +115,7 @@ export function Start({ setup, onSetup, from, onStart }: {
                 <optgroup key={p.id} label={NAMES[p.id]}>
                   {p.models.map((m) => (
                     <option key={m} value={`${p.id}:${m}`}>
-                      {m}
+                      {guest && p.id === "gateway" ? "The free shared model" : m}
                     </option>
                   ))}
                 </optgroup>
@@ -115,14 +123,18 @@ export function Start({ setup, onSetup, from, onStart }: {
             </select>
           </label>
         )}
-        {setup && ready.length === 0 && <Connect providers={setup.providers} onSetup={onSetup} />}
+        {guest && (spent || ready.length === 0) && <NoneLeft spent={spent} onSetup={onSetup} />}
+        {setup && !guest && ready.length === 0 && <Connect providers={setup.providers} onSetup={onSetup} />}
 
         <Problem>{task.error}</Problem>
         <div className="actions">
-          <button className="primary" disabled={!chosen || topic.trim().length < 3 || task.busy}>
+          <button className="primary" disabled={!chosen || spent || topic.trim().length < 3 || task.busy}>
             {task.busy ? "Starting…" : "Plan the post"}
           </button>
-          <p>You check the research and the outline before anything is written.</p>
+          <p>
+            You check the research and the outline before anything is written.
+            {shared && !spent && ` You have ${guest.left} of ${guest.per_day} free posts left today.`}
+          </p>
         </div>
       </form>
 
@@ -149,9 +161,63 @@ export function Start({ setup, onSetup, from, onStart }: {
             </ul>
           </section>
         )}
-        {setup && <KeysForm setup={setup} onSetup={onSetup} />}
+        {guest && <Guest guest={guest} onSetup={onSetup} />}
+        {setup && !guest && <KeysForm setup={setup} onSetup={onSetup} />}
       </aside>
     </>
+  );
+}
+
+/** What a visitor sees when the free posts are used up or the models are down. */
+function NoneLeft({ spent, onSetup }: { spent: boolean; onSetup: (setup: Setup) => void }) {
+  return (
+    <div className="connect" role="status">
+      <h2>{spent ? "No free posts left today" : "The free models are not answering"}</h2>
+      <div>
+        <h3>Carry on with your own key</h3>
+        <p>
+          <a href="https://console.groq.com/keys" target="_blank" rel="noreferrer">Make a free Groq key</a>, then paste it here.
+        </p>
+        <KeyField name="groq" label="Groq key" onSetup={onSetup} />
+      </div>
+      <div>
+        <h3>Or see how it works</h3>
+        <p>
+          {SAMPLES[0] && <a href={`#/sample/${SAMPLES[0].name}`}>Watch a recorded run</a>}. {spent ? "Free posts are counted over 24 hours." : "Try again later."}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Guest({ guest, onSetup }: { guest: Allowance; onSetup: (setup: Setup) => void }) {
+  const task = useTask();
+  return (
+    <section>
+      <h2>Good to know</h2>
+      <p>
+        Only this browser can open your posts. They are deleted after {guest.keep_days} days, so download what you want to keep.
+      </p>
+      <p>
+        Free AI services write them, and may learn from what you type. <b>Leave out anything private.</b>
+      </p>
+      {guest.own_key ? (
+        <p>
+          Your Groq key is in use.{" "}
+          <button type="button" className="link" disabled={task.busy} onClick={() => void task.run(async () => onSetup(await api.keys({ groq: "" })))}>
+            Forget it
+          </button>
+        </p>
+      ) : (
+        <details>
+          <summary>Use your own Groq key</summary>
+          <p>For long posts, or more than {guest.per_day} a day.</p>
+          <KeyField name="groq" label="Groq key" onSetup={onSetup} />
+          <p className="quiet">It is held in memory for your posts only, never saved, and gone when the server restarts.</p>
+        </details>
+      )}
+      <Problem>{task.error}</Problem>
+    </section>
   );
 }
 

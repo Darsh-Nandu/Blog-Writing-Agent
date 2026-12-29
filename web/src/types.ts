@@ -2,7 +2,7 @@
 
 export type Mode = "closed_book" | "hybrid" | "open_book";
 export type Length = "short" | "standard" | "long";
-export type ProviderId = "groq" | "ollama";
+export type ProviderId = "gateway" | "groq" | "ollama";
 
 export interface Brief {
   topic: string;
@@ -75,6 +75,8 @@ export interface Run {
   outline: Outline | null;
   sections: Record<string, Section>;
   progress: number;
+  /** Place in the line. Missing in older recordings. */
+  ahead?: number;
   post: Post | null;
   error: string;
   log: { at: string; text: string }[];
@@ -94,11 +96,20 @@ export interface Provider {
   models: string[];
 }
 
+export interface Allowance {
+  left: number;
+  per_day: number;
+  keep_days: number;
+  own_key: boolean;
+}
+
 export interface Setup {
   version: string;
   providers: Provider[];
   default: ProviderId | null;
   search: "tavily" | "duckduckgo";
+  /** Set when strangers share the app. */
+  public: Allowance | null;
 }
 
 export type Message =

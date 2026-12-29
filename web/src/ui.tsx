@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type TextareaHTMLAttributes } from "react";
-import type { Length, Mode, Source } from "./types";
+import type { Brief, Length, Mode, Source } from "./types";
 
 export const LENGTHS: Record<Length, { name: string; words: number }> = {
   short: { name: "Short", words: 700 },
@@ -12,6 +12,9 @@ export const MODES: Record<Mode, { name: string; when: string }> = {
   hybrid: { name: "Search the last year", when: "For topics where versions, names and examples keep changing." },
   open_book: { name: "Search the last week", when: "For news. If the week was quiet, it looks back a month." },
 };
+
+/** What wrote a post. On the shared models a backup may have stepped in. */
+export const writer = (brief: Brief) => (brief.provider === "gateway" ? `${brief.model} or a backup model` : brief.model);
 
 export const words = (n: number) => `${n.toLocaleString("en")} ${n === 1 ? "word" : "words"}`;
 export const day = (iso: string) =>

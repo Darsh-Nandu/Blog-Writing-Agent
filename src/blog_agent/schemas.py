@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
-Provider = Literal["groq", "ollama"]
+Provider = Literal["gateway", "groq", "ollama"]
 Mode = Literal["closed_book", "hybrid", "open_book"]
 Length = Literal["short", "standard", "long"]
 Kind = Literal["explainer", "tutorial", "news_roundup", "comparison", "system_design"]

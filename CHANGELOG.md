@@ -1,5 +1,20 @@
 # Changelog
 
+## 5.1.0
+
+### Added
+
+- Public mode, which runs the live app: private posts, limits, a line to wait in, and visitors' own keys.
+- Models from any server that speaks the OpenAI API, with others to fall back on.
+- A deploy script that returns to the last version when the new one does not answer.
+
+### Fixed
+
+- "What is new in" a version searches the last year. It used to search only the last week.
+- The copy edit is told how much must be left, so good edits are no longer thrown away as too short.
+- Formulas are written as code instead of LaTeX, which the page does not show.
+- Pages are only read from public addresses, also after a redirect.
+
 ## 5.0.0
 
 Rewritten as one installable package with a new web app. The four version folders are gone from

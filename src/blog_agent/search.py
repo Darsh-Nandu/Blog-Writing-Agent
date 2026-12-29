@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import ipaddress
+import socket
 from dataclasses import dataclass
 from datetime import date, datetime
 from email.utils import parsedate_to_datetime
 from typing import Any, Protocol
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import httpx
+import primp
 from ddgs import DDGS
 from ddgs.exceptions import DDGSException, RatelimitException, TimeoutException
 
@@ -16,6 +19,7 @@ from blog_agent.settings import Settings
 
 RESULTS_PER_QUERY = 6
 MAX_PAGE = 300_000
+MAX_REDIRECTS = 5
 
 
 class SearchError(RuntimeError):
@@ -64,12 +68,11 @@ class LiveSearch:
 
     def read(self, url: str) -> str:
         try:
-            with DDGS(timeout=8) as client:
-                page = client.extract(url, fmt="text_plain")["content"]
+            page = _fetch(url)
         except Exception:
             # Sites fail in every possible way. The search result itself is still usable.
             return ""
-        return page[:MAX_PAGE] if isinstance(page, str) else ""
+        return page[:MAX_PAGE]
 
     def _tavily(self, query: str, window_days: int) -> list[dict[str, Any]]:
         key = self.settings.tavily_api_key
@@ -114,6 +117,34 @@ class LiveSearch:
             if "no results" in str(error).lower():
                 return []
             raise SearchError("DuckDuckGo could not be searched.") from error
+
+
+def _fetch(url: str) -> str:
+    """The text of a page. Follows redirects itself, so that each address can be checked."""
+    client = primp.Client(
+        impersonate="random", impersonate_os="random", timeout=8, follow_redirects=False
+    )
+    for _ in range(MAX_REDIRECTS):
+        if not is_public(url):
+            return ""
+        reply = client.get(url)
+        if reply.status_code in (301, 302, 303, 307, 308):
+            url = urljoin(url, reply.headers.get("location") or "")
+            continue
+        return str(reply.text_plain) if reply.status_code == 200 else ""
+    return ""
+
+
+def is_public(url: str) -> bool:
+    """Whether an address is on the open web, not on this computer or the network around it."""
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return False
+    try:
+        found = socket.getaddrinfo(parts.hostname, parts.port or 443, type=socket.SOCK_STREAM)
+    except (OSError, ValueError):
+        return False
+    return all(ipaddress.ip_address(str(a[4][0]).split("%")[0]).is_global for a in found)
 
 
 def _range(days: int) -> str:

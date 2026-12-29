@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Prose } from "./Prose";
 import type { Post, Run } from "./types";
-import { Heading, Sources, words } from "./ui";
+import { Heading, Sources, words, writer } from "./ui";
 
 export function Finished({ run, post }: { run: Run; post: Post }) {
   const [raw, setRaw] = useState(false);
@@ -46,7 +46,7 @@ export function Finished({ run, post }: { run: Run; post: Post }) {
         <section>
           <h2>{words(post.words)}</h2>
           <p>
-            {Math.max(1, Math.round(post.words / 230))} min read, written with {run.brief.model}
+            {Math.max(1, Math.round(post.words / 230))} min read, written with {writer(run.brief)}
           </p>
           <div className="stack">
             <button type="button" className="primary" onClick={() => void copy()}>

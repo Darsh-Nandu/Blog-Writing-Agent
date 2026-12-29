@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 import threading
 import time
@@ -18,6 +19,7 @@ from langgraph.types import Command
 from pydantic import BaseModel, Field
 
 from blog_agent.graph import State, Stopped, Tools, build_graph
+from blog_agent.line import Line
 from blog_agent.llm import Model, ModelError
 from blog_agent.schemas import (
     Brief,
@@ -32,6 +34,8 @@ from blog_agent.schemas import (
     StrategyAnswer,
 )
 from blog_agent.search import Search
+
+log = logging.getLogger(__name__)
 
 Status = Literal["working", "waiting", "done", "stopped", "error"]
 Step = Literal["strategy", "research", "outline", "writing", "editing", "done"]
@@ -77,6 +81,7 @@ class RunView(BaseModel):
     outline: Outline | None = None
     sections: dict[int, Section] = Field(default_factory=dict)
     progress: float = 0
+    ahead: int = Field(default=0, description="Place in the line, when it has to wait.")
     post: Post | None = None
     error: str = ""
     log: list[LogLine] = Field(default_factory=list)
@@ -94,8 +99,9 @@ class RunSummary(BaseModel):
 
 
 class _Run:
-    def __init__(self, view: RunView) -> None:
+    def __init__(self, view: RunView, owner: str) -> None:
         self.view = view
+        self.owner = owner
         self.lock = threading.RLock()
         self.listeners: list[Listener] = []
         self.stop = threading.Event()
@@ -106,9 +112,20 @@ class Runs:
     """Runs each post in its own thread and keeps its state in one SQLite file."""
 
     def __init__(
-        self, model: Model, search: Search, path: Path | None = None, max_parallel: int = 4
+        self,
+        model: Model,
+        search: Search,
+        path: Path | None = None,
+        max_parallel: int = 4,
+        max_running: int = 0,
+        show_errors: bool = True,
     ) -> None:
-        self._model, self._search, self._max_parallel = model, search, max_parallel
+        """``max_running`` runs work at once, the others wait in line. 0 means no limit."""
+        self._search, self._max_parallel = search, max_parallel
+        self._show_errors = show_errors
+        self._line = Line(max_running)
+        # Which model a run gets. Public mode changes this to one that has the visitor's key.
+        self.model_for: Callable[[str], Model] = lambda owner: model
         if path:
             path.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(path or ":memory:", check_same_thread=False, timeout=30)
@@ -128,18 +145,32 @@ class Runs:
         with self._db_lock, self._db:
             self._db.execute(
                 "CREATE TABLE IF NOT EXISTS runs"
-                " (id TEXT PRIMARY KEY, created TEXT NOT NULL, view TEXT NOT NULL)"
+                " (id TEXT PRIMARY KEY, created TEXT NOT NULL, view TEXT NOT NULL,"
+                " owner TEXT NOT NULL DEFAULT '')"
             )
+            if "owner" not in [r[1] for r in self._db.execute("PRAGMA table_info(runs)")]:
+                self._db.execute("ALTER TABLE runs ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
 
     # Reading
 
-    def list(self) -> list[RunSummary]:
+    def list(self, owner: str = "") -> list[RunSummary]:
         with self._db_lock:
-            ids = [r[0] for r in self._db.execute("SELECT id FROM runs ORDER BY created DESC")]
+            rows = self._db.execute(
+                "SELECT id FROM runs WHERE owner = ? ORDER BY created DESC", (owner,)
+            )
+            ids = [r[0] for r in rows]
         views = [self._get(i).view for i in ids]
         return [
             RunSummary(id=v.id, created=v.created, status=v.status, title=v.title) for v in views
         ]
+
+    def owner(self, run_id: str) -> str:
+        return self._get(run_id).owner
+
+    @property
+    def waiting(self) -> int:
+        """How many runs are in line."""
+        return self._line.length
 
     def view(self, run_id: str) -> RunView:
         run = self._get(run_id)
@@ -162,9 +193,9 @@ class Runs:
 
     # Acting
 
-    def start(self, brief: Brief) -> str:
+    def start(self, brief: Brief, owner: str = "") -> str:
         view = RunView(id=uuid.uuid4().hex[:12], created=datetime.now(UTC), brief=brief)
-        run = _Run(view)
+        run = _Run(view, owner)
         with self._runs_lock:
             self._runs[view.id] = run
         self._save(run)
@@ -207,6 +238,14 @@ class Runs:
         assert isinstance(saver, SqliteSaver)
         saver.delete_thread(run_id)
 
+    def tidy(self, before: datetime) -> None:
+        """Delete the runs that were started before a moment."""
+        with self._db_lock:
+            rows = self._db.execute("SELECT id FROM runs WHERE created < ?", (before.isoformat(),))
+            old = [r[0] for r in rows]
+        for run_id in old:
+            self.delete(run_id)
+
     def wait(self, run_id: str, timeout: float | None = None) -> None:
         thread = self._get(run_id).thread
         if thread:
@@ -235,15 +274,17 @@ class Runs:
             if run_id in self._runs:
                 return self._runs[run_id]
         with self._db_lock:
-            row = self._db.execute("SELECT view FROM runs WHERE id = ?", (run_id,)).fetchone()
+            row = self._db.execute(
+                "SELECT view, owner FROM runs WHERE id = ?", (run_id,)
+            ).fetchone()
         if row is None:
             raise NoSuchRun("There is no such run.")
         view = RunView.model_validate_json(row[0])
         if view.status == "working":
             # The app closed while this run was working.
-            view.status = "stopped"
+            view.status, view.ahead = "stopped", 0
         with self._runs_lock:
-            return self._runs.setdefault(run_id, _Run(view))
+            return self._runs.setdefault(run_id, _Run(view, row[1]))
 
     def _go(self, run: _Run, given: State | Command[Any] | None) -> None:
         with run.lock:
@@ -256,33 +297,47 @@ class Runs:
             run.thread.start()
 
     def _drive(self, run: _Run, given: State | Command[Any] | None) -> None:
-        tools = Tools(self._model, self._search, run.stop)
+        tools = Tools(self.model_for(run.owner), self._search, run.stop)
         config = _config(run.view.id) | {"max_concurrency": self._max_parallel}
         try:
-            for mode, chunk in self._graph.stream(
-                given,
-                config,
-                context=tools,
-                stream_mode=["updates", "custom"],
-            ):
-                assert isinstance(chunk, dict)
-                if mode == "custom":
-                    self._on_event(run, chunk)
-                else:
-                    self._on_update(run, chunk)
+            with self._line.turn(tools.check, lambda ahead: self._on_line(run, ahead)):
+                self._work(run, given, tools, config)
             waiting = self._graph.get_state(config).interrupts
         except Stopped:
             self._finish(run, "stopped")
         except ModelError as error:
+            log.warning("run %s: %s", run.view.id, error)
             self._finish(run, "error", error=str(error))
         except Exception as error:
-            self._finish(run, "error", error=f"Something went wrong: {error}"[:600])
+            log.exception("run %s failed", run.view.id)
+            detail = f": {error}" if self._show_errors else ". Try again."
+            self._finish(run, "error", error=f"Something went wrong{detail}"[:600])
         else:
             if waiting:
                 self._finish(run, "waiting", review=waiting[0].value["review"])
             else:
                 run.view.step = "done"
                 self._finish(run, "done")
+
+    def _work(
+        self, run: _Run, given: State | Command[Any] | None, tools: Tools, config: RunnableConfig
+    ) -> None:
+        for mode, chunk in self._graph.stream(
+            given,
+            config,
+            context=tools,
+            stream_mode=["updates", "custom"],
+        ):
+            assert isinstance(chunk, dict)
+            if mode == "custom":
+                self._on_event(run, chunk)
+            else:
+                self._on_update(run, chunk)
+
+    def _on_line(self, run: _Run, ahead: int) -> None:
+        with run.lock:
+            run.view.ahead = ahead
+            self._publish(run)
 
     def _on_event(self, run: _Run, event: Message) -> None:
         with run.lock:
@@ -334,6 +389,7 @@ class Runs:
     ) -> None:
         with run.lock:
             run.view.status, run.view.review, run.view.error = status, review, error
+            run.view.ahead = 0
             self._publish(run)
 
     def _publish(self, run: _Run) -> None:
@@ -347,9 +403,14 @@ class Runs:
     def _save(self, run: _Run) -> None:
         with self._db_lock, self._db:
             self._db.execute(
-                "INSERT INTO runs VALUES (?, ?, ?)"
+                "INSERT INTO runs (id, created, view, owner) VALUES (?, ?, ?, ?)"
                 " ON CONFLICT(id) DO UPDATE SET view = excluded.view",
-                (run.view.id, run.view.created.isoformat(), run.view.model_dump_json()),
+                (
+                    run.view.id,
+                    run.view.created.isoformat(),
+                    run.view.model_dump_json(),
+                    run.owner,
+                ),
             )
 
 

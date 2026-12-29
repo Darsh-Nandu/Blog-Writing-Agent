@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from datetime import date
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from ddgs.exceptions import DDGSException, RatelimitException
 
 from blog_agent import search
-from blog_agent.search import LiveSearch, SearchError, parse_date, same_page
+from blog_agent.search import LiveSearch, SearchError, is_public, parse_date, same_page
 from blog_agent.settings import Settings
 
 
@@ -67,11 +68,6 @@ class FakeDuck:
             raise FakeDuck.fails
         return [{"title": "N", "url": "https://n.com", "body": "b", "date": "2026-06-10T01:02:03"}]
 
-    def extract(self, url: str, fmt: str) -> dict:
-        if FakeDuck.fails:
-            raise FakeDuck.fails
-        return {"url": url, "content": "The page"}
-
     def text(self, query: str, timelimit: str, max_results: int) -> list[dict]:
         FakeDuck.asked = ("text", timelimit)
         return [{"title": "T", "href": "https://t.com", "body": "b"}]
@@ -91,11 +87,42 @@ def test_duckduckgo_is_used_without_a_key(monkeypatch: pytest.MonkeyPatch) -> No
 
 
 def test_reading_a_page(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(search, "DDGS", FakeDuck)
-    monkeypatch.setattr(FakeDuck, "fails", None)
-    assert LiveSearch(Settings()).read("https://a.com") == "The page"
-    monkeypatch.setattr(FakeDuck, "fails", OSError("no route"))
-    assert LiveSearch(Settings()).read("https://a.com") == ""
+    pages = {
+        "https://1.1.1.1/a": SimpleNamespace(status_code=200, text_plain="The page"),
+        "https://1.1.1.1/moved": SimpleNamespace(status_code=301, headers={"location": "/a"}),
+        "https://1.1.1.1/trap": SimpleNamespace(
+            status_code=302, headers={"location": "http://169.254.169.254/keys"}
+        ),
+        "http://169.254.169.254/keys": SimpleNamespace(status_code=200, text_plain="secret"),
+        "https://1.1.1.1/round": SimpleNamespace(status_code=302, headers={"location": "/round"}),
+        "https://1.1.1.1/gone": SimpleNamespace(status_code=404, text_plain="Not here"),
+    }
+    # An address that is not listed raises, as a broken connection does.
+    client = SimpleNamespace(get=pages.__getitem__)
+    monkeypatch.setattr(search.primp, "Client", lambda **_: client)
+    read = LiveSearch(Settings()).read
+    assert read("https://1.1.1.1/a") == read("https://1.1.1.1/moved") == "The page"
+    for bad in ("trap", "round", "gone", "unlisted"):
+        assert read(f"https://1.1.1.1/{bad}") == ""
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://127.0.0.1:3001/v1",
+        "http://localhost/",
+        "http://10.0.0.1",
+        "http://172.17.0.2:3001",
+        "http://[::1]/",
+        "http://169.254.169.254/opc/v2/",
+        "http://[::ffff:127.0.0.1]/",
+        "file:///etc/passwd",
+        "http://",
+        "http://no-such-name.invalid/",
+    ],
+)
+def test_private_addresses_are_not_read(url: str) -> None:
+    assert not is_public(url)
 
 
 @pytest.mark.parametrize(

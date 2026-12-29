@@ -17,7 +17,7 @@
 <img alt="Groq" src="https://img.shields.io/badge/Groq-F55036?style=flat-square">
 <img alt="Docker" src="https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white">
 
-**[Live demo](https://darsh-nandu.github.io/Blog-Writing-Agent/)** &nbsp;|&nbsp; **[Quick start](#quick-start)** &nbsp;|&nbsp; **[How it works](#how-it-works)** &nbsp;|&nbsp; **[Architecture](#architecture)** &nbsp;|&nbsp; **[Reference](#reference)**
+**[Try it live](https://blog-agent-152-70-79-92.sslip.io)** &nbsp;|&nbsp; **[Recorded run](https://darsh-nandu.github.io/Blog-Writing-Agent/)** &nbsp;|&nbsp; **[Quick start](#quick-start)** &nbsp;|&nbsp; **[How it works](#how-it-works)** &nbsp;|&nbsp; **[Architecture](#architecture)** &nbsp;|&nbsp; **[Reference](#reference)**
 
 </div>
 
@@ -31,8 +31,8 @@ Most writing agents run from prompt to post in one go, so a wrong turn early on 
 one **stops twice**: before it searches and before it writes. You can change the searches, rewrite any part of the
 outline, or leave a note and have the step done again. What you change is what the next step works from.
 
-It runs on your own computer, with a local model through Ollama or a hosted one through Groq.
-**[Watch a recorded run](https://darsh-nandu.github.io/Blog-Writing-Agent/)** to see it without installing anything.
+**[Write a post on the live app](https://blog-agent-152-70-79-92.sslip.io)**, with no account and no key. It also runs on your own computer, with a
+local model through Ollama, a hosted one through Groq, or any server that speaks the OpenAI API.
 
 ### Features
 
@@ -46,6 +46,7 @@ It runs on your own computer, with a local model through Ollama or a hosted one 
 | **Guarded copy edit** | An edit that loses a section, a source or a code block is thrown away, and the draft is kept. |
 | **Saved runs** | Every finished step is stored. Stop a run or close the app, and carry on later. |
 | **No key required** | With Ollama and DuckDuckGo it needs no account at all. Groq and Tavily are optional. |
+| **Safe to share** | Public mode gives every visitor private posts, fair limits and a place in line. It runs the live app. |
 | **App and terminal** | A web app with light and dark themes that also fits a phone, and a command line for scripts. |
 
 ## A run, step by step
@@ -200,7 +201,7 @@ flowchart LR
     server --> runs[runs.py<br>one thread per run]
     runs --> steps[graph/<br>LangGraph]
     runs --> db[(SQLite)]
-    steps --> llm[llm.py] --> models[Ollama or Groq]
+    steps --> llm[llm.py<br>gateway.py] --> models[Ollama, Groq or<br>an OpenAI-style API]
     steps --> search[search.py<br>reading.py] --> web[DuckDuckGo<br>or Tavily]
     steps --> markdown[markdown.py]
 ```
@@ -208,7 +209,7 @@ flowchart LR
 | Part | Built with | What it does |
 |:--|:--|:--|
 | Agent | LangGraph | Runs the steps, waits for people, sends out the writers |
-| Models | Ollama, Groq | Fills in schemas for the plan, streams text for the post |
+| Models | Ollama, Groq, OpenAI-style APIs | Fills in schemas for the plan, streams text for the post |
 | Research | DuckDuckGo, Tavily | Finds pages, opens them, keeps the passages that matter |
 | Server | FastAPI, server-sent events | Sends each change to the page as it happens |
 | Web app | React, TypeScript, Vite | One HTML file inside the package, so users need no Node |
@@ -235,9 +236,25 @@ flowchart LR
   topic, notes and source passages.
 - **Keys** entered in the app are kept in memory until it closes. They are not saved or sent back to the page.
 - **The server** listens on your computer only, and refuses requests from other sites and unknown host names. It has no
-  login, so do not put it on a public address.
+  login, so use [public mode](#public-mode) before you put it on a public address.
 - **Web pages are not trusted.** Their text is only quoted in prompts, the model has no tools it could misuse, and HTML
   in its Markdown is never run.
+
+### Public mode
+
+The live app is this same package with `BLOG_AGENT_PUBLIC=true`. Strangers can then share it safely:
+
+| Concern | What it does |
+|:--|:--|
+| **Private posts** | A random cookie marks each visitor. Only that browser can list, open or delete its posts, and they are deleted after 7 days. |
+| **Fair use** | 3 posts a day for each visitor, 6 for each network and 20 for everyone. A post can only be sent back so many times. |
+| **Busy times** | Two runs work at once. The others wait in line, in order, and see their place. |
+| **Slow or full models** | A model that does not answer is replaced by the next one, and rests for 5 minutes. |
+| **Own key** | Visitors can bring a Groq key for more or longer posts. It is held in memory, for their runs only. |
+| **The server's keys** | Never sent to a page, and nobody can change them or pick what they are used for. |
+| **The server's network** | Pages are only read from public addresses, checked again after every redirect. |
+
+[deploy/](deploy/README.md) has the script that puts it on a server, and goes back by itself if the new version fails.
 
 ### Project layout
 
@@ -250,14 +267,18 @@ src/blog_agent/
   schemas.py      the data in a run, your answers, the model's drafts
   prompts.py      everything the model is told
   llm.py          Ollama and Groq, structured answers, streaming, clear errors
+  gateway.py      any OpenAI-style API, with models to fall back on
   search.py       DuckDuckGo and Tavily
   reading.py      picks the passages of a page that matter
   markdown.py     citations, links, and whether an edit may be kept
   runs.py         threads, saved runs, live updates
+  line.py         the line for a place, when only a few runs may work
+  public.py       public mode: visitors, limits and their own keys
   server.py       the API behind the web app
   cli.py          the command line
 web/              the web app, built into the package
 tests/            tests that need no network and no model
+deploy/           put public mode on a server
 scripts/          record a run, build the online demo
 docs/             architecture and decisions
 ```
@@ -277,7 +298,7 @@ docs/             architecture and decisions
 |:--|:--|:--|
 | `--audience` | | Who the post is for |
 | `--length` | `standard` | `short`, `standard` or `long` |
-| `--provider` | The first that is ready | `groq` or `ollama` |
+| `--provider` | The first that is ready | `gateway`, `groq` or `ollama` |
 | `--model` | The first on offer | Which model to use |
 | `--output`, `-o` | The title of the post | File to write |
 | `--yes`, `-y` | Off | Accept every step |
@@ -292,6 +313,15 @@ docs/             architecture and decisions
 | `BLOG_AGENT_OLLAMA_CONTEXT` | `8192` | Tokens a local model may read and write at once |
 | `BLOG_AGENT_MAX_PARALLEL` | `4` | Sections written at the same time |
 | `BLOG_AGENT_HOME` | `~/.blog-agent` | Where your posts are kept |
+| `BLOG_AGENT_GATEWAY_URL` | | A server that speaks the OpenAI API, such as `http://127.0.0.1:1234/v1` |
+| `BLOG_AGENT_GATEWAY_KEY` | | Its key, if it needs one |
+| `BLOG_AGENT_GATEWAY_MODELS` | All it has | Models to use there, best first, with commas. The rest are fallbacks. |
+| `BLOG_AGENT_PUBLIC` | `false` | Turns on [public mode](#public-mode) |
+| `BLOG_AGENT_PUBLIC_POSTS` | `3` | Free posts a day for one visitor |
+| `BLOG_AGENT_PUBLIC_POSTS_PER_ADDRESS` | `6` | The same, for one network |
+| `BLOG_AGENT_PUBLIC_POSTS_TOTAL` | `20` | The same, for everyone together |
+| `BLOG_AGENT_PUBLIC_RUNNING` | `2` | Runs that work at the same time |
+| `BLOG_AGENT_PUBLIC_KEEP_DAYS` | `7` | Days until a post is deleted |
 
 All are optional. Set them in the environment, or in a `.env` file like [.env.example](.env.example).
 
@@ -305,6 +335,7 @@ The web app uses this API. Interactive docs are at `/docs` while the app runs.
 |:--|:--|
 | `GET /api/setup` | Which models and search can be used |
 | `PUT /api/keys` | Use a key until the app closes |
+| `GET /api/health` | Whether the server works |
 | `GET /api/runs` | List runs |
 | `POST /api/runs` | Start one, from a topic, length, provider and model |
 | `GET /api/runs/{id}` | The whole run |
@@ -328,7 +359,7 @@ docker build -t blog-agent .
 docker run --rm -p 127.0.0.1:8000:8000 -v blog-agent:/data --add-host host.docker.internal:host-gateway -e GROQ_API_KEY blog-agent
 ```
 
-Open http://localhost:8000. There is no login, so keep the `127.0.0.1`.
+Open http://localhost:8000. There is no login, so keep the `127.0.0.1`. To share it, see [deploy/](deploy/README.md).
 
 </details>
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import queue
 import re
@@ -62,6 +63,8 @@ def serve(
         raise typer.Exit(1)
     url = f"http://localhost:{port}"
     settings = Settings()
+    if settings.public:
+        logging.basicConfig(level=logging.WARNING, format="%(asctime)s %(levelname)s %(message)s")
     runs = open_runs(settings)
     server = uvicorn.Server(
         uvicorn.Config(
@@ -70,6 +73,8 @@ def serve(
             port=port,
             log_level="warning",
             timeout_graceful_shutdown=1,
+            limit_concurrency=200 if settings.public else None,
+            server_header=False,
         )
     )
     out.print(f"Blog Writing Agent is at [bold]{url}[/]. Press Ctrl+C to close it.")

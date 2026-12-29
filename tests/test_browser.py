@@ -9,12 +9,14 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
 import uvicorn
+from fastapi import FastAPI
 
-from blog_agent import server
+from blog_agent import public, server
 from blog_agent.llm import ProviderStatus
 from blog_agent.runs import Runs
 from blog_agent.settings import Settings
@@ -69,7 +71,12 @@ def url(runs: Runs, ready: list[str], monkeypatch: pytest.MonkeyPatch) -> Iterat
             ProviderStatus(id="ollama", ready=bool(ready), models=list(ready)),
         ],
     )
-    app = server.create_app(Settings(), runs)
+    with serving(server.create_app(Settings(), runs)) as address:
+        yield address
+
+
+@contextmanager
+def serving(app: FastAPI) -> Iterator[str]:
     running = uvicorn.Server(
         uvicorn.Config(app, port=0, log_level="error", timeout_graceful_shutdown=1)
     )
@@ -190,3 +197,46 @@ def test_nothing_runs_off_the_side(page: playwright.Page, url: str, width: int) 
     page.get_by_role("button", name="Write the post").click()
     page.get_by_role("button", name="Copy Markdown").wait_for()
     assert page.evaluate(over) == 0
+
+
+def test_a_visitor_to_the_public_site(
+    browser: playwright.Browser,
+    page: playwright.Page,
+    runs: Runs,
+    model: FakeModel,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shared = ProviderStatus(id="gateway", ready=True, models=["shared"])
+    own = ProviderStatus(id="groq", ready=True, models=["big"])
+    monkeypatch.setattr(public, "gateway_status", lambda _: shared)
+    monkeypatch.setattr(public, "groq_status", lambda *_: own)
+    app = server.create_app(Settings(public=True, public_posts=1), runs)
+    runs.model_for = lambda owner: model
+    with serving(app) as url:
+        page.goto(url)
+        page.get_by_text("You have 1 of 1 free posts left today.").wait_for()
+        expect(page.get_by_label("Which model writes it?")).to_have_count(0)
+        expect(page.get_by_label("Long")).to_have_count(0)
+        plan(page, url)
+        page.get_by_role("button", name="Draft an outline").click()
+        page.get_by_role("button", name="Write the post").click()
+        page.get_by_text("written with shared or a backup model").wait_for()
+        post = page.url
+
+        stranger = browser.new_context().new_page()
+        stranger.goto(post)
+        stranger.get_by_text("There is no such post").wait_for()
+        expect(stranger.get_by_role("button", name="Your posts")).to_have_count(0)
+        stranger.context.close()
+
+        page.get_by_role("link", name="New post").click()
+        page.get_by_role("heading", name="No free posts left today").wait_for()
+        page.get_by_label("Topic").fill("Another one")
+        expect(page.get_by_role("button", name="Plan the post")).to_be_disabled()
+        page.locator(".connect").get_by_label("Groq key").fill("mine")
+        page.locator(".connect").get_by_role("button", name="Use it").click()
+        page.get_by_label("Which model writes it?").select_option("groq:big")
+        page.get_by_label("Long").check()
+        expect(page.get_by_role("button", name="Plan the post")).to_be_enabled()
+        page.get_by_role("button", name="Forget it").click()
+        page.get_by_role("heading", name="No free posts left today").wait_for()

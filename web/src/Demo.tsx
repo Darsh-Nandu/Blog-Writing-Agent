@@ -1,4 +1,4 @@
-import { REPO } from "./App";
+import { LIVE, REPO } from "./App";
 import { SAMPLES } from "./samples";
 import { Heading } from "./ui";
 
@@ -24,7 +24,10 @@ export function Demo() {
         <section>
           <h2>Write your own</h2>
           <p>
-            The app runs on your computer, with a local model or a Groq key. You need <a href="https://docs.astral.sh/uv/">uv</a>.
+            <a href={LIVE}>Use the live app</a>, with no account and no key.
+          </p>
+          <p>
+            Or run it on your computer, with a local model or a Groq key. You need <a href="https://docs.astral.sh/uv/">uv</a>.
           </p>
           <pre tabIndex={0}>uvx --from git+{REPO} blog-agent</pre>
           <p>

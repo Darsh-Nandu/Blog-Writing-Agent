@@ -16,6 +16,7 @@ from langchain_groq import ChatGroq
 from langchain_ollama import ChatOllama
 from pydantic import BaseModel, SecretStr, ValidationError
 
+from blog_agent.gateway import Gateway, GatewayError
 from blog_agent.schemas import Brief, Provider
 from blog_agent.settings import Settings
 
@@ -99,6 +100,12 @@ class LiveModel:
 
         def chunks() -> Iterator[str]:
             nonlocal reason
+            if brief.provider == "gateway":
+                messages = _plain([SystemMessage(system), HumanMessage(user)])
+                for text, why in Gateway(self.settings).stream(brief.model, messages, 0.5):
+                    reason = why or reason
+                    yield text
+                return
             for chunk in self._chat(brief, 0.5).stream([SystemMessage(system), HumanMessage(user)]):
                 about = chunk.response_metadata
                 reason = about.get("done_reason") or about.get("finish_reason") or reason
@@ -121,8 +128,11 @@ class LiveModel:
         shape: dict[str, Any],
         check: Callable[[], None],
     ) -> str:
-        chat = self._chat(brief, 0.2)
         try:
+            if brief.provider == "gateway":
+                gateway = Gateway(self.settings)
+                return gateway.ask(brief.model, _plain(messages), shape, 0.2, check)
+            chat = self._chat(brief, 0.2)
             if brief.provider == "ollama":
                 # A local model can take minutes, so read as it writes and allow giving up.
                 parts = []
@@ -164,10 +174,24 @@ class LiveModel:
 
 def providers(settings: Settings) -> list[ProviderStatus]:
     """Ask each provider what it can run right now."""
-    return [_groq_status(settings.groq_api_key, settings.groq_url), _ollama_status(settings)]
+    found = [groq_status(settings.groq_api_key, settings.groq_url), _ollama_status(settings)]
+    return [gateway_status(settings), *found] if settings.gateway_url else found
 
 
-def _groq_status(key: SecretStr | None, url: str) -> ProviderStatus:
+def gateway_status(settings: Settings) -> ProviderStatus:
+    if not settings.gateway_url:
+        return ProviderStatus(id="gateway", ready=False, problem="No gateway is set.")
+    try:
+        names = Gateway(settings).available()
+    except (httpx.HTTPError, ValueError, LookupError):
+        return ProviderStatus(
+            id="gateway", ready=False, problem="The gateway did not answer, or refused the key."
+        )
+    problem = "" if names else "The gateway has none of the chosen models."
+    return ProviderStatus(id="gateway", ready=bool(names), problem=problem, models=names)
+
+
+def groq_status(key: SecretStr | None, url: str) -> ProviderStatus:
     if key is None:
         return ProviderStatus(id="groq", ready=False, problem="No key yet.")
     try:
@@ -211,6 +235,8 @@ def explain(error: Exception, brief: Brief) -> Exception:
     match error:
         case ModelError() | CutOff():
             return error
+        case GatewayError():
+            text = str(error)
         case groq.AuthenticationError():
             text = "Groq did not accept the key. Check it and try again."
         case groq.RateLimitError():
@@ -250,6 +276,13 @@ def without_thinking(chunks: Iterable[str]) -> Iterator[str]:
             yield text
     if not started and not held.lstrip().startswith("<think>") and held.strip():
         yield held
+
+
+def _plain(messages: list[BaseMessage]) -> list[dict[str, str]]:
+    return [
+        {"role": "system" if isinstance(m, SystemMessage) else "user", "content": str(m.text)}
+        for m in messages
+    ]
 
 
 def _only_json(text: str) -> str:

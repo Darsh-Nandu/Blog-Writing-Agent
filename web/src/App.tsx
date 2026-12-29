@@ -8,6 +8,7 @@ import { Start } from "./Start";
 import type { Brief, Run, RunSummary, Setup } from "./types";
 import { day, IconButton } from "./ui";
 
+export const LIVE = "https://blog-agent-152-70-79-92.sslip.io";
 export const REPO = "https://github.com/Darsh-Nandu/Blog-Writing-Agent";
 
 export function App({ demo }: { demo: boolean }) {
@@ -17,9 +18,11 @@ export function App({ demo }: { demo: boolean }) {
   const [again, setAgain] = useState<Brief>();
   const [, kind, name] = path.split("/");
 
+  const first = kind !== "run" && kind !== "sample";
   useEffect(() => {
+    // Again on every visit to the first page, because the free posts left can change.
     if (!demo) api.setup().then(setSetup, (e: Error) => setOffline(e.message));
-  }, [demo]);
+  }, [demo, first]);
   useEffect(() => {
     // In braces: newer browsers return a promise here, which React would take for a clean-up.
     void window.scrollTo(0, 0);
@@ -45,7 +48,8 @@ export function App({ demo }: { demo: boolean }) {
         </a>
         <nav>
           {!demo && <Past path={path} />}
-          {demo ? <a href={REPO}>GitHub</a> : path !== "/" && path !== "" && <a href="#/" onClick={() => setAgain(undefined)}>New post</a>}
+          {(demo || setup?.public) && <a href={REPO}>GitHub</a>}
+          {!demo && path !== "/" && path !== "" && <a href="#/" onClick={() => setAgain(undefined)}>New post</a>}
           <Theme />
         </nav>
       </header>
@@ -70,13 +74,17 @@ export function App({ demo }: { demo: boolean }) {
 function Live({ id, onAgain }: { id: string; onAgain: (brief: Brief) => void }) {
   const [run, setRun] = useState<Run | null>(null);
   const [lost, setLost] = useState(false);
+  const [problem, setProblem] = useState("");
   useEffect(() => follow(id, setRun, setLost), [id]);
   const actions = useMemo<Actions>(
     () => ({
       recorded: false,
       answer: (answer) => api.answer(id, answer),
       stop: () => void api.stop(id),
-      retry: () => void api.retry(id),
+      retry: () => {
+        setProblem("");
+        api.retry(id).catch((e: Error) => setProblem(e.message));
+      },
     }),
     [id],
   );
@@ -84,6 +92,7 @@ function Live({ id, onAgain }: { id: string; onAgain: (brief: Brief) => void }) 
   return (
     <>
       {lost && <p className="halt" role="alert">The app is not answering. This page picks up again when it does.</p>}
+      {problem && <p className="halt" role="alert">{problem}</p>}
       <RunScreen run={run} actions={actions} onAgain={() => onAgain(run.brief)} />
     </>
   );

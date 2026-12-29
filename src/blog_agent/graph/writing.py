@@ -130,7 +130,7 @@ def _copy_edit(draft: str, state: State, runtime: Runtime[Tools]) -> tuple[str, 
         return {"type": "progress", "done": min(1.0, seen / max(1, words))}
 
     try:
-        reply = model.stream(brief, prompts.EDIT, f"# {_title(state)}\n\n{text}")
+        reply = model.stream(brief, prompts.edit_system(words), f"# {_title(state)}\n\n{text}")
         edited, whole = _collect(reply, runtime, progress)
     except Stopped:
         raise
