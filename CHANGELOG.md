@@ -1,5 +1,21 @@
 # Changelog
 
+## 5.2.0
+
+### Changed
+
+- Screens turn into each other: the sheet, the titles and the topic move to their next place.
+- The step bar stays in reach, slides from step to step and shows how much is written.
+- The first page shows what a run does while you scroll, with a real recorded run.
+- With "reduce motion" set in the system, nothing moves.
+
+### Fixed
+
+- The button on the first page is no longer grey without a reason. It says what is missing.
+- The field for the topic looks like one, so the topic no longer ends up in the field for readers.
+- On a phone the list of your posts no longer runs off the left side.
+- Long titles in that list wrap, so the button to delete a post stays in sight.
+
 ## 5.1.0
 
 ### Added

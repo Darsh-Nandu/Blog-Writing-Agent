@@ -1,8 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { api } from "./api";
 import { SAMPLES } from "./samples";
-import type { Allowance, Brief, Length, Provider, ProviderId, Setup } from "./types";
-import { Grow, Heading, LENGTHS, Problem, useTask } from "./ui";
+import type { Allowance, Brief, Length, Provider, ProviderId, Run, Setup } from "./types";
+import { Arrow, Grow, Heading, LENGTHS, Problem, useTask } from "./ui";
 
 const IDEAS = [
   "What is new in Python 3.15",
@@ -18,13 +18,18 @@ export function Start({ setup, onSetup, from, onStart }: {
   setup: Setup | null;
   onSetup: (setup: Setup) => void;
   from?: Brief;
-  onStart: (id: string) => void;
+  onStart: (run: Run) => void;
 }) {
   const [topic, setTopic] = useState(from?.topic ?? "");
   const [audience, setAudience] = useState(from?.audience ?? "");
   const [length, setLength] = useState<Length>(from?.length ?? "standard");
   const [model, setModel] = useState(() => localStorage.getItem("model") ?? "");
+  const [asked, setAsked] = useState(false);
+  // The button keeps saying so until the next screen is there.
+  const [started, setStarted] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
   const task = useTask();
+  const blank = topic.trim().length < 3;
 
   const ready = setup?.providers.filter((p) => p.ready) ?? [];
   const guest = setup?.public ?? null;
@@ -37,6 +42,11 @@ export function Start({ setup, onSetup, from, onStart }: {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (blank) {
+      setAsked(true);
+      form.current?.querySelector("textarea")?.focus();
+      return;
+    }
     void task.run(async () => {
       const at = chosen.indexOf(":");
       localStorage.setItem("model", chosen);
@@ -47,18 +57,21 @@ export function Start({ setup, onSetup, from, onStart }: {
         provider: chosen.slice(0, at) as ProviderId,
         model: chosen.slice(at + 1),
       });
-      onStart(run.id);
+      setStarted(true);
+      onStart(run);
     });
   };
 
   return (
     <>
-      <form className="sheet" onSubmit={submit}>
+      <form className="sheet" onSubmit={submit} ref={form} noValidate>
         <Heading>What should the post be about?</Heading>
         <Grow
-          className="topic"
+          className={blank ? "topic" : "topic written"}
           aria-label="Topic"
-          placeholder="A topic, a question or a working title"
+          aria-invalid={asked && blank}
+          aria-describedby="topic-problem"
+          placeholder="Write a topic, a question or a working title"
           value={topic}
           maxLength={500}
           autoFocus
@@ -70,11 +83,14 @@ export function Start({ setup, onSetup, from, onStart }: {
             }
           }}
         />
+        <p id="topic-problem" className="problem" role="alert">
+          {asked && blank && (audience.trim() ? `Write the topic here first. “${audience.trim()}” is in the box for readers, below.` : "Write what the post should be about first.")}
+        </p>
         {!topic && (
           <div className="ideas">
-            <p>For example</p>
+            <p>Or try one of these</p>
             {IDEAS.map((idea) => (
-              <button key={idea} type="button" className="link" onClick={() => setTopic(idea)}>
+              <button key={idea} type="button" className="chip" onClick={() => setTopic(idea)}>
                 {idea}
               </button>
             ))}
@@ -83,19 +99,20 @@ export function Start({ setup, onSetup, from, onStart }: {
 
         <label className="field">
           <span>
-            Who is it for? <small>Optional</small>
+            Who will read it? <small>Optional</small>
           </span>
           <input
             value={audience}
             maxLength={200}
-            placeholder="Backend developers who have never used one"
+            placeholder="For example, backend developers who are new to it"
             onChange={(e) => setAudience(e.target.value)}
           />
         </label>
 
         <fieldset className="field">
           <legend>How long?</legend>
-          <div className="segments">
+          <div className="segments" style={{ "--of": lengths.length, "--at": lengths.indexOf(size) } as CSSProperties}>
+            <span className="thumb" aria-hidden="true" />
             {lengths.map((key) => (
               <label key={key}>
                 <input type="radio" name="length" checked={size === key} onChange={() => setLength(key)} />
@@ -128,26 +145,18 @@ export function Start({ setup, onSetup, from, onStart }: {
 
         <Problem>{task.error}</Problem>
         <div className="actions">
-          <button className="primary" disabled={!chosen || spent || topic.trim().length < 3 || task.busy}>
-            {task.busy ? "Starting…" : "Plan the post"}
+          <button className="primary" disabled={!chosen || spent || task.busy}>
+            {task.busy || started ? "Starting…" : "Plan the post"}
+            <Arrow />
           </button>
           <p>
             You check the research and the outline before anything is written.
-            {shared && !spent && ` You have ${guest.left} of ${guest.per_day} free posts left today.`}
+            {shared && !spent && ` You have ${guest.left} of ${guest.per_day} free posts left today. No key needed.`}
           </p>
         </div>
       </form>
 
       <aside className="margin">
-        <section>
-          <h2>How it goes</h2>
-          <ol className="how">
-            <li>It decides whether to search the web. <b>You check the searches.</b></li>
-            <li>It drafts an outline from what it found. <b>You edit it.</b></li>
-            <li>It writes all sections at once, then copy-edits the whole.</li>
-            <li>You get Markdown with numbered sources.</li>
-          </ol>
-        </section>
         {SAMPLES.length > 0 && (
           <section>
             <h2>See one first</h2>
@@ -210,8 +219,10 @@ function Guest({ guest, onSetup }: { guest: Allowance; onSetup: (setup: Setup) =
         </p>
       ) : (
         <details>
-          <summary>Use your own Groq key</summary>
-          <p>For long posts, or more than {guest.per_day} a day.</p>
+          <summary>Want more than {guest.per_day} posts a day?</summary>
+          <p>
+            Free posts need no key. With your own Groq key you can write more of them, and longer ones.
+          </p>
           <KeyField name="groq" label="Groq key" onSetup={onSetup} />
           <p className="quiet">It is held in memory for your posts only, never saved, and gone when the server restarts.</p>
         </details>

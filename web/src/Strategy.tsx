@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Actions } from "./run";
 import type { Mode, Run, Strategy as Plan } from "./types";
-import { Grow, Heading, IconButton, MODES, Problem, useTask } from "./ui";
+import { Arrow, Grow, Heading, IconButton, MODES, Problem, useTask } from "./ui";
 
 const MOST = 6;
 
@@ -86,6 +86,7 @@ export function Strategy({ run, plan, actions }: { run: Run; plan: Plan; actions
           onClick={() => void task.run(() => actions.answer({ action: "approve", mode, queries: searching ? wanted : [], note }))}
         >
           {searching ? "Search, then draft an outline" : "Draft an outline"}
+          <Arrow />
         </button>
         {!actions.recorded && (
           <button type="button" disabled={task.busy} onClick={() => void task.run(() => actions.answer({ action: "redo", note }))}>

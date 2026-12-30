@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { api, follow } from "./api";
 import { Demo } from "./Demo";
+import { morph, useStage } from "./motion";
 import { Player, type Actions } from "./run";
 import { RunScreen } from "./RunScreen";
 import { SAMPLES, type Sample } from "./samples";
 import { Start } from "./Start";
+import { Story } from "./Story";
 import type { Brief, Run, RunSummary, Setup } from "./types";
 import { day, IconButton } from "./ui";
 
@@ -16,6 +18,8 @@ export function App({ demo }: { demo: boolean }) {
   const [setup, setSetup] = useState<Setup | null>(null);
   const [offline, setOffline] = useState("");
   const [again, setAgain] = useState<Brief>();
+  // The run that was just started, so that its screen is there before the server is asked again.
+  const [begun, setBegun] = useState<Run>();
   const [, kind, name] = path.split("/");
 
   const first = kind !== "run" && kind !== "sample";
@@ -23,7 +27,8 @@ export function App({ demo }: { demo: boolean }) {
     // Again on every visit to the first page, because the free posts left can change.
     if (!demo) api.setup().then(setSetup, (e: Error) => setOffline(e.message));
   }, [demo, first]);
-  useEffect(() => {
+  // Before the page is shown, so that a morph ends at the top.
+  useLayoutEffect(() => {
     // In braces: newer browsers return a promise here, which React would take for a clean-up.
     void window.scrollTo(0, 0);
   }, [path]);
@@ -58,24 +63,36 @@ export function App({ demo }: { demo: boolean }) {
         {sample ? (
           <Recorded key={sample.name} sample={sample} />
         ) : kind === "run" && name && !demo ? (
-          <Live key={name} id={name} onAgain={restart} />
+          <Live key={name} id={name} begun={begun?.id === name ? begun : undefined} onAgain={restart} />
         ) : demo ? (
           <Demo />
         ) : (
-          <div className="bench first">
-            <Start key={again?.topic} setup={setup} onSetup={setSetup} from={again} onStart={(id) => go(`/run/${id}`)} />
-          </div>
+          <>
+            <div className="bench first">
+              <Start
+                key={again?.topic}
+                setup={setup}
+                onSetup={setSetup}
+                from={again}
+                onStart={(run) => {
+                  setBegun(run);
+                  go(`/run/${run.id}`);
+                }}
+              />
+            </div>
+            <Story />
+          </>
         )}
       </main>
     </>
   );
 }
 
-function Live({ id, onAgain }: { id: string; onAgain: (brief: Brief) => void }) {
-  const [run, setRun] = useState<Run | null>(null);
+function Live({ id, begun, onAgain }: { id: string; begun?: Run; onAgain: (brief: Brief) => void }) {
+  const [run, show] = useStage(begun);
   const [lost, setLost] = useState(false);
   const [problem, setProblem] = useState("");
-  useEffect(() => follow(id, setRun, setLost), [id]);
+  useEffect(() => follow(id, show, setLost), [id, show]);
   const actions = useMemo<Actions>(
     () => ({
       recorded: false,
@@ -99,15 +116,15 @@ function Live({ id, onAgain }: { id: string; onAgain: (brief: Brief) => void }) 
 }
 
 function Recorded({ sample }: { sample: Sample }) {
-  const [run, setRun] = useState<Run | null>(null);
+  const [run, show] = useStage();
   const [round, setRound] = useState(0);
   const player = useRef<Player>(null);
   useEffect(() => {
-    const p = new Player(sample.events, setRun);
+    const p = new Player(sample.events, show);
     player.current = p;
     p.play();
     return p.pause;
-  }, [sample, round]);
+  }, [sample, round, show]);
   const actions = useMemo<Actions>(
     () => ({
       recorded: true,
@@ -178,7 +195,7 @@ function Past({ path }: { path: string }) {
           {runs.map((r) => (
             <li key={r.id}>
               <a href={`#/run/${r.id}`} aria-current={path === `/run/${r.id}` ? "page" : undefined}>
-                {r.title}
+                <span>{r.title}</span>
                 <small>
                   {day(r.created)}
                   {STATUS[r.status] && ", "}
@@ -197,11 +214,23 @@ function Past({ path }: { path: string }) {
 function Theme() {
   const system = () => (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? system());
-  const flip = () => {
+  const flip = (event: MouseEvent) => {
     const next = theme === "dark" ? "light" : "dark";
-    document.documentElement.dataset.theme = next;
-    localStorage.setItem("theme", next);
-    setTheme(next);
+    const { left, top, width, height } = event.currentTarget.getBoundingClientRect();
+    const [x, y] = [left + width / 2, top + height / 2];
+    const change = morph(() => {
+      document.documentElement.dataset.theme = next;
+      localStorage.setItem("theme", next);
+      setTheme(next);
+    }, "theme");
+    // The new theme spreads out from the button.
+    void change?.ready.then(() => {
+      const far = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
+      document.documentElement.animate(
+        { clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${far}px at ${x}px ${y}px)`] },
+        { duration: 620, easing: "cubic-bezier(0.4, 0, 0.2, 1)", pseudoElement: "::view-transition-new(root)" },
+      );
+    }, () => undefined);
   };
   return (
     <button type="button" className="link" aria-label={`Use the ${theme === "dark" ? "light" : "dark"} theme`} onClick={flip}>
@@ -213,7 +242,7 @@ function Theme() {
 function usePath() {
   const [path, setPath] = useState(() => location.hash.slice(1));
   useEffect(() => {
-    const read = () => setPath(location.hash.slice(1));
+    const read = () => void morph(() => setPath(location.hash.slice(1)));
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, []);

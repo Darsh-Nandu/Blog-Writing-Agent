@@ -1,9 +1,22 @@
 import { Prose } from "./Prose";
 import type { Actions } from "./run";
-import type { Run } from "./types";
+import { useFlow } from "./motion";
+import type { Run, Section, Source } from "./types";
 import { Heading, Problem, StopButton, useTask } from "./ui";
 
 const STATE = { waiting: "Waiting", writing: "Writing", done: "Done", failed: "Failed" };
+
+/** Its title is written, or it has none to wait for. Until then the title from the outline stays. */
+const titled = (s: Section) => s.text.includes("\n") || (s.text !== "" && s.status === "done");
+
+function Part({ section, live, sources }: { section: Section; live: boolean; sources: Source[] }) {
+  const text = useFlow(section.text, live);
+  return (
+    <div className={live || text.length < section.text.length ? "part live" : "part"}>
+      <Prose text={text} draftFrom={sources} />
+    </div>
+  );
+}
 
 /** The post while it is being written: every section fills in at the same time. */
 export function Draft({ run, actions }: { run: Run; actions: Actions }) {
@@ -18,7 +31,7 @@ export function Draft({ run, actions }: { run: Run; actions: Actions }) {
   return (
     <>
       <article className="sheet">
-        <Heading>{run.outline?.title}</Heading>
+        <Heading title>{run.outline?.title}</Heading>
         {run.review === "failed" && (
           <div className="notice">
             <p>
@@ -39,12 +52,10 @@ export function Draft({ run, actions }: { run: Run; actions: Actions }) {
           </div>
         )}
         {sections.map((s) =>
-          s.text ? (
-            <div key={s.id} className={s.status === "writing" && working ? "live" : undefined}>
-              <Prose text={s.text} draftFrom={run.sources} />
-            </div>
+          titled(s) ? (
+            <Part key={s.id} section={s} live={s.status === "writing" && working} sources={run.sources} />
           ) : (
-            <h2 key={s.id} className={`to-come ${s.status}`}>
+            <h2 key={s.id} className={`to-come ${s.status}`} style={{ viewTransitionName: `section-${s.id}` }}>
               {s.title}
             </h2>
           ),

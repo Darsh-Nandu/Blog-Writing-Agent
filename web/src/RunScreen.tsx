@@ -3,16 +3,12 @@ import { Draft } from "./Draft";
 import { Finished } from "./Finished";
 import { Outline } from "./Outline";
 import type { Actions } from "./run";
+import { screenOf } from "./motion";
 import { Strategy } from "./Strategy";
+import { Track } from "./Track";
 import type { Run, Step } from "./types";
-import { Heading, LENGTHS, StopButton, writer } from "./ui";
+import { Heading, LENGTHS, Scribe, StopButton, writer } from "./ui";
 
-const STEPS: { name: string; steps: Step[] }[] = [
-  { name: "Research", steps: ["strategy", "research"] },
-  { name: "Outline", steps: ["outline"] },
-  { name: "Writing", steps: ["writing", "editing"] },
-  { name: "Post", steps: ["done"] },
-];
 const BUSY: Partial<Record<Step, string>> = {
   strategy: "Thinking about the topic",
   research: "Searching the web",
@@ -20,7 +16,6 @@ const BUSY: Partial<Record<Step, string>> = {
 };
 
 export function RunScreen({ run, actions, onAgain }: { run: Run; actions: Actions; onAgain: () => void }) {
-  const step = run.review === "strategy" ? "strategy" : run.review === "outline" ? "outline" : run.step;
   const turn = run.status === "waiting";
   useEffect(() => {
     const what = turn ? "Your turn" : run.status === "done" ? "Done" : run.status === "working" ? "Working" : "Stopped";
@@ -32,7 +27,7 @@ export function RunScreen({ run, actions, onAgain }: { run: Run; actions: Action
 
   return (
     <>
-      <Track step={step} turn={turn} />
+      <Track run={run} />
       <div className="bench">
         {(run.status === "error" || run.status === "stopped") && (
           <div className="halt" role="alert">
@@ -55,8 +50,9 @@ export function RunScreen({ run, actions, onAgain }: { run: Run; actions: Action
 }
 
 function Screen({ run, actions, onAgain }: { run: Run; actions: Actions; onAgain: () => void }) {
-  if (run.post && run.status === "done") return <Finished run={run} post={run.post} />;
-  if (run.review === "strategy" && run.strategy) {
+  const screen = screenOf(run);
+  if (screen === "post" && run.post) return <Finished run={run} post={run.post} />;
+  if (screen === "strategy" && run.strategy) {
     return (
       <>
         <Strategy key={run.log.length} run={run} plan={run.strategy} actions={actions} />
@@ -66,13 +62,14 @@ function Screen({ run, actions, onAgain }: { run: Run; actions: Actions; onAgain
       </>
     );
   }
-  if (run.review === "outline" && run.outline) {
+  if (screen === "outline" && run.outline) {
     return <Outline key={run.log.length} run={run} plan={run.outline} actions={actions} />;
   }
-  if (run.status === "working" && run.ahead) {
+  if (screen === "line") {
     return (
       <>
         <div className="sheet busy">
+          <Scribe />
           <Heading>Waiting for a free place</Heading>
           <p role="status">
             {run.ahead === 1 ? "You are next." : `You are number ${run.ahead} in line.`} It starts by itself, and you can close this page
@@ -86,13 +83,14 @@ function Screen({ run, actions, onAgain }: { run: Run; actions: Actions; onAgain
       </>
     );
   }
-  if (Object.keys(run.sections).length > 0 && (run.step === "writing" || run.step === "editing")) {
+  if (screen === "draft") {
     return <Draft run={run} actions={actions} />;
   }
   return (
     <>
       <div className="sheet busy">
-        <Heading>{BUSY[run.step] ?? "Working"}</Heading>
+        <Scribe />
+        <Heading key={run.step}>{BUSY[run.step] ?? "Working"}</Heading>
         <ol className="log">
           {run.log.map((line, i) => (
             <li key={i}>{line.text}</li>
@@ -130,18 +128,5 @@ function TheBrief({ run, onAgain }: { run: Run; onAgain?: () => void }) {
         </button>
       )}
     </section>
-  );
-}
-
-function Track({ step, turn }: { step: Step; turn: boolean }) {
-  const at = STEPS.findIndex((s) => s.steps.includes(step));
-  return (
-    <ol className="track" aria-label="Progress">
-      {STEPS.map((s, i) => (
-        <li key={s.name} className={i < at ? "past" : i === at ? "now" : undefined} aria-current={i === at ? "step" : undefined}>
-          {i === at && turn ? <mark>{s.name}: your turn</mark> : s.name}
-        </li>
-      ))}
-    </ol>
   );
 }

@@ -45,14 +45,14 @@ export function Grow({ value, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElem
   return <textarea ref={field} rows={1} value={value} {...rest} />;
 }
 
-/** The heading of a screen. `turn` marks it as waiting for the person. */
-export function Heading({ children, turn }: { children: ReactNode; turn?: boolean }) {
+/** The heading of a screen. `turn` marks it as waiting for the person, `title` as the title of the post. */
+export function Heading({ children, turn, title }: { children: ReactNode; turn?: boolean; title?: boolean }) {
   const ref = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
   }, []);
   return (
-    <h1 ref={ref} tabIndex={-1}>
+    <h1 ref={ref} tabIndex={-1} className={title ? "the-title" : undefined}>
       {turn ? <mark>{children}</mark> : children}
     </h1>
   );
@@ -116,6 +116,24 @@ export function IconButton({ icon, label, ...rest }: { icon: keyof typeof PATHS;
     </button>
   );
 }
+
+/** Points at what comes next, and leans that way under the pointer. */
+export const Arrow = () => (
+  <svg className="arrow" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+    <path d="M2.5 8h10M8.5 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+  </svg>
+);
+
+/** The sheet from the logo, being written on. */
+export const Scribe = () => (
+  <svg className="scribe" viewBox="0 0 48 56" width="48" height="56" aria-hidden="true">
+    <rect x="1" y="1" width="46" height="54" rx="6" />
+    <path className="yellow" d="M10 15h28" pathLength="1" />
+    <path d="M10 28h28" pathLength="1" />
+    <path d="M10 36h28" pathLength="1" />
+    <path d="M10 44h16" pathLength="1" />
+  </svg>
+);
 
 /** The model may need a moment to finish its sentence, so say that the click was seen. */
 export function StopButton({ onStop }: { onStop: () => void }) {

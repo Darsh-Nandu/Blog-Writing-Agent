@@ -122,6 +122,40 @@ def test_writing_a_post(page: playwright.Page, url: str, model: FakeModel) -> No
     assert download.value.suggested_filename == "bloom-filters-in-practice.md"
 
 
+def test_a_topic_in_the_wrong_field(page: playwright.Page, url: str, model: FakeModel) -> None:
+    page.goto(url)
+    page.get_by_label("Who will read it?").fill("The effect of AI on jobs")
+    page.get_by_role("button", name="Plan the post").click()
+    expect(page.get_by_role("alert")).to_contain_text("“The effect of AI on jobs” is in the box")
+    expect(page.get_by_label("Topic")).to_be_focused()
+    assert model.prompts("strategy") == []
+
+
+def test_the_step_bar_follows_the_run(page: playwright.Page, url: str) -> None:
+    now = page.get_by_role("list", name="Progress").locator("[aria-current=step]")
+    plan(page, url)
+    expect(now).to_have_text("ResearchYour turn")
+    page.get_by_role("button", name="Draft an outline").click()
+    expect(now).to_have_text("OutlineYour turn")
+    page.get_by_role("button", name="Write the post").click()
+    expect(now).to_have_text("Post")
+    page.mouse.wheel(0, 2000)
+    expect(now).to_be_in_viewport()
+
+
+def test_nothing_moves_when_the_system_says_so(browser: playwright.Browser, url: str) -> None:
+    page = browser.new_page(reduced_motion="reduce")
+    moving = "document.getAnimations().length"
+    plan(page, url)
+    assert page.evaluate(moving) == 0
+    page.get_by_role("button", name="Draft an outline").click()
+    page.get_by_role("button", name="Write the post").click()
+    page.get_by_role("button", name="Copy Markdown").wait_for()
+    assert page.evaluate(moving) == 0
+    assert page.locator(".unseen").count() == 0
+    page.close()
+
+
 def test_a_post_is_still_there_after_a_reload(page: playwright.Page, url: str) -> None:
     plan(page, url)
     page.reload()
@@ -171,6 +205,19 @@ def test_a_first_visit_without_a_model(page: playwright.Page, url: str, ready: l
     expect(page.get_by_role("button", name="Plan the post")).to_be_enabled()
 
 
+@pytest.mark.parametrize("width", [360, 1280])
+def test_a_long_title_fits_in_the_menu(page: playwright.Page, url: str, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 800})
+    page.goto(url)
+    title = "Upgrade to Python 3.15: faster startups, new built-ins and UTF-8 defaults, " + "x" * 90
+    page.get_by_label("Topic").fill(title)
+    page.get_by_role("button", name="Plan the post").click()
+    page.get_by_role("heading", name="Check the research plan").wait_for()
+    page.get_by_role("button", name="Your posts").click()
+    assert page.locator(".past ul").evaluate("e => e.scrollWidth - e.clientWidth") == 0
+    expect(page.get_by_role("button", name="Delete “Upgrade")).to_be_in_viewport(ratio=1)
+
+
 def test_the_online_demo_plays_a_recording(page: playwright.Page, tmp_path: Path) -> None:
     script = ROOT / "scripts" / "build_site.py"
     subprocess.run([sys.executable, str(script), str(tmp_path / "site")], check=True)
@@ -185,12 +232,21 @@ def test_the_online_demo_plays_a_recording(page: playwright.Page, tmp_path: Path
     assert not [r for r in requests if not r.startswith(("file:", "data:", "blob:"))]
 
 
-@pytest.mark.parametrize("width", [360, 768, 1280])
+@pytest.mark.parametrize("width", [360, 640, 801, 1280])
 def test_nothing_runs_off_the_side(page: playwright.Page, url: str, width: int) -> None:
     page.set_viewport_size({"width": width, "height": 800})
     over = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
     plan(page, url)
     assert page.evaluate(over) == 0
+    page.get_by_role("button", name="Your posts").click()
+    menu = page.locator(".past ul").bounding_box()
+    assert menu and menu["x"] >= 0 and menu["x"] + menu["width"] <= width
+    page.keyboard.press("Escape")
+    # What is in the yellow part of the step bar fits in it.
+    ends = "e => [...e.querySelectorAll('.now > *')].map((c) => c.getBoundingClientRect().right)"
+    thumb = page.locator(".track .thumb").bounding_box()
+    right = max(page.locator(".track").evaluate(ends))
+    assert thumb and right <= thumb["x"] + thumb["width"]
     page.get_by_role("button", name="Draft an outline").click()
     page.get_by_role("button", name="Write the post").wait_for()
     assert page.evaluate(over) == 0

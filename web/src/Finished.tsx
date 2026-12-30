@@ -1,10 +1,14 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useCount, useReveal } from "./motion";
 import { Prose } from "./Prose";
 import type { Post, Run } from "./types";
 import { Heading, Sources, words, writer } from "./ui";
 
 export function Finished({ run, post }: { run: Run; post: Post }) {
   const [raw, setRaw] = useState(false);
+  const page = useRef<HTMLElement>(null);
+  const count = useCount(post.words);
+  useReveal(page, ".prose > *", raw);
   const [copied, setCopied] = useState<"" | "yes" | "no">("");
   // The title is this screen's heading, and the sources are in the margin.
   const body = post.markdown.replace(/^# .*\n+/, "").replace(/\n+## Sources\n[\s\S]*$/, "\n");
@@ -29,14 +33,14 @@ export function Finished({ run, post }: { run: Run; post: Post }) {
 
   return (
     <>
-      <article className="sheet">
+      <article className="sheet" ref={page}>
         {raw ? (
           <pre className="raw" tabIndex={0}>
             {post.markdown}
           </pre>
         ) : (
           <>
-            <Heading>{post.title}</Heading>
+            <Heading title>{post.title}</Heading>
             <Prose text={body} />
           </>
         )}
@@ -44,12 +48,17 @@ export function Finished({ run, post }: { run: Run; post: Post }) {
 
       <aside className="margin">
         <section>
-          <h2>{words(post.words)}</h2>
+          <h2 className="count">{words(count)}</h2>
           <p>
             {Math.max(1, Math.round(post.words / 230))} min read, written with {writer(run.brief)}
           </p>
           <div className="stack">
             <button type="button" className="primary" onClick={() => void copy()}>
+              {copied === "yes" && (
+                <svg className="copied" viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">
+                  <path d="M3 8.6l3.2 3.2L13 5" pathLength="1" />
+                </svg>
+              )}
               {copied === "yes" ? "Copied" : copied === "no" ? "Select the text to copy it" : "Copy Markdown"}
             </button>
             <button type="button" onClick={save}>

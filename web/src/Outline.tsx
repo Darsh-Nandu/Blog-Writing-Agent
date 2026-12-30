@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { useSlide } from "./motion";
 import type { Actions } from "./run";
 import type { Outline as Plan, Run, SectionPlan } from "./types";
-import { Grow, Heading, IconButton, Problem, Sources, useTask, words } from "./ui";
+import { Arrow, Grow, Heading, IconButton, Problem, Sources, useTask, words } from "./ui";
 
 const MOST = 12;
 type Row = SectionPlan & { key: number };
@@ -11,6 +12,8 @@ export function Outline({ run, plan, actions }: { run: Run; plan: Plan; actions:
   const [rows, setRows] = useState<Row[]>(() => plan.sections.map((s) => ({ ...s, key: s.id })));
   const [note, setNote] = useState("");
   const task = useTask();
+  const list = useRef<HTMLOListElement>(null);
+  useSlide(list, rows.map((r) => r.key).join());
 
   const change = (key: number, part: Partial<SectionPlan>) =>
     setRows(rows.map((r) => (r.key === key ? { ...r, ...part } : r)));
@@ -45,14 +48,14 @@ export function Outline({ run, plan, actions }: { run: Run; plan: Plan; actions:
         ))}
 
         <Grow
-          className={`post-title${title === plan.title ? "" : " edited"}`}
+          className={`post-title the-title${title === plan.title ? "" : " edited"}`}
           aria-label="Title of the post"
           value={title}
           maxLength={400}
           onChange={(e) => setTitle(e.target.value.replace(/\n/g, " "))}
         />
 
-        <ol className="outline">
+        <ol className="outline" ref={list}>
           {rows.map((row, i) => {
             const was = plan.sections.find((s) => s.id === row.key);
             const pencil = (same: boolean) => (same ? undefined : "edited");
@@ -61,6 +64,7 @@ export function Outline({ run, plan, actions }: { run: Run; plan: Plan; actions:
                 <div className="row-head">
                   <Grow
                     aria-label={`Title of section ${i + 1}`}
+                    style={{ viewTransitionName: `section-${i + 1}` }}
                     className={`section-title ${pencil(row.title === was?.title) ?? ""}`}
                     placeholder="What is this section called?"
                     value={row.title}
@@ -128,6 +132,7 @@ export function Outline({ run, plan, actions }: { run: Run; plan: Plan; actions:
         <div className="actions">
           <button type="button" className="primary" disabled={task.busy || !complete} onClick={() => void send("approve")}>
             Write the post
+            <Arrow />
           </button>
           {!actions.recorded && (
             <button type="button" disabled={task.busy || !complete || !note.trim()} onClick={() => void send("redo")}>
